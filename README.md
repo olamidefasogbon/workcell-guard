@@ -77,7 +77,7 @@ clean reset -> real-video swap (stops, relearns) -> vision crash/respawn -> rese
   and a hardware watchdog that also covers `safety_gate` itself dying.
 - **Single-channel vision.** One camera, one CV channel, no diagnostic coverage. Cat. 4 requires redundancy/diversity.
 - **Teach-in needs an empty zone.** Moving objects are learned away, but something that stays *stationary inside the zone for the entire teach-in* is learned as background. The operator's deliberate reset is the confirmation that the zone was clear.
-- **Control channel is not authenticated.** `control_allow_ip` is a source-address filter only; use an isolated safety network or
+- **Control channel is not authenticated.** `control_allow_ip` is a source-address filter only and **fails closed**: unset, all control commands and video ingest are refused (telemetry stays readable); set it to the dashboard host's IP, or `any` on an isolated bench network. Use an isolated safety network or
   add TLS/HMAC before deployment. `/dev/safety_gate` is owner-only (0600) and shared memory is 0600.
 - **Clip rewinds do not bump the epoch** (only stream swaps do), so a looping clip that jumps scenes can legitimately trip the gate.
 - The QNX binaries could not be built or run in the authoring environment; only the portable cores are executed by the tests.

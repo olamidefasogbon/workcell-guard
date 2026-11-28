@@ -2,6 +2,7 @@
 #include <string.h>
 #include "check.h"
 #include "config_loader.h"
+#include "net_acl.h"
 
 static int load_text(const char *text, workcell_config_t *cfg) {
     const char *path = "build/_test.conf";
@@ -64,6 +65,20 @@ int main(void) {
     CHECK(load_text("control_allow_ip=192.168.1\n", &c) != 0, "too few octets");
     CHECK(load_text("control_allow_ip=1.2.3.4.5\n", &c) != 0, "too many octets");
     CHECK(load_text("control_allow_ip=a.b.c.d\n", &c) != 0, "not numeric");
+
+    TEST("control ACL fails closed");
+    {
+        struct sockaddr_in peer; memset(&peer, 0, sizeof(peer));
+        peer.sin_family = AF_INET; peer.sin_addr.s_addr = htonl(0xC0A8B801u);      // 192.168.184.1
+        struct sockaddr_in other = peer; other.sin_addr.s_addr = htonl(0xC0A8B863u); // 192.168.184.99
+        CHECK(load_text("", &c) == 0 && c.control_allow_ip[0] == '\0', "unset by default");
+        CHECK(!acl_allows(&c, &peer), "nothing configured: control refused for everyone");
+        CHECK(load_text("control_allow_ip=192.168.184.1\n", &c) == 0, "ip accepted");
+        CHECK(acl_allows(&c, &peer) && !acl_allows(&c, &other), "only the listed host may control");
+        CHECK(load_text("control_allow_ip=any\n", &c) == 0, "'any' is an accepted explicit opt-out");
+        CHECK(acl_allows(&c, &peer) && acl_allows(&c, &other), "'any' admits everyone");
+        CHECK(load_text("control_allow_ip=anywhere\n", &c) != 0, "near-miss keywords are rejected");
+    }
 
     TEST("zones");
     CHECK(load_text("zone_pts=0.1,0.1;0.9,0.1;0.9,0.9;0.1,0.9\n", &c) == 0 && c.zone.num_pts == 4, "polygon accepted");

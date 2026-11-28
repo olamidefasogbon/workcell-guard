@@ -8,7 +8,6 @@ import socket
 import struct
 import subprocess
 import tempfile
-import sys
 import threading
 import time
 import zlib

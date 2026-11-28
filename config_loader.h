@@ -54,7 +54,7 @@ typedef struct {
     int telemetry_port;
     int cam_ingest_port;
     int frame_stream_port;
-    char control_allow_ip[40];  // "" = accept control from anywhere (logged as a warning)
+    char control_allow_ip[40];  // "" = refuse control (fail closed), "any" = no filter (logged as a warning)
 
     safety_zone_t zone;
 } workcell_config_t;
@@ -237,7 +237,7 @@ static inline int config_validate(const workcell_config_t *c, char *err, size_t 
     for (int i = 0; i < 3; i++) if (ports[i] < 1024 || ports[i] > 65535) CFG_FAIL("ports must be 1024..65535");
     if (ports[0] == ports[1] || ports[0] == ports[2] || ports[1] == ports[2]) CFG_FAIL("ports must be distinct");
 
-    if (c->control_allow_ip[0]) {
+    if (c->control_allow_ip[0] && strcmp(c->control_allow_ip, "any") != 0) {
         uint32_t a;
         if (cfg_parse_ipv4(c->control_allow_ip, &a) != 0) CFG_FAIL("control_allow_ip is not a valid IPv4 address");
     }
@@ -310,9 +310,9 @@ static inline int config_load(const char *path, workcell_config_t *cfg) {
         else if (!strcmp(k, "frame_stream_port"))       bad = cfg_parse_int(v, 1, 65535, &cfg->frame_stream_port);
         else if (!strcmp(k, "zone_norm"))               bad = cfg_parse_zone_rect(v, &cfg->zone);
         else if (!strcmp(k, "zone_pts"))                bad = cfg_parse_zone_pts(v, &cfg->zone);
-        else { snprintf(err, sizeof(err), "unknown key '%s'", k); rc = -1; break; }
+        else { snprintf(err, sizeof(err), "unknown key '%.100s'", k); rc = -1; break; }
 
-        if (bad) { snprintf(err, sizeof(err), "invalid value for '%s'", k); rc = -1; }
+        if (bad) { snprintf(err, sizeof(err), "invalid value for '%.100s'", k); rc = -1; }
     }
     fclose(f);
 

@@ -51,6 +51,7 @@ static const char *reason_str(int r) {
         case FAULT_BAD_REPORT:     return "invalid vision report";
         case FAULT_INVALID_ZONE:   return "invalid zone polygon";
         case FAULT_ZONE_MISMATCH:  return "vision/gate zone mismatch";
+        case FAULT_BASELINE:       return "learning background";
         default:                   return "unknown";
     }
 }
