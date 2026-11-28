@@ -16,7 +16,8 @@
 
 // Returns 1 if `peer` may issue control commands.
 static inline int acl_allows(const workcell_config_t *cfg, const struct sockaddr_in *peer) {
-    if (cfg->control_allow_ip[0] == '\0') return 1;   // open (a warning is printed at start-up)
+    if (cfg->control_allow_ip[0] == '\0') return 0;                 // fail closed: nothing configured
+    if (!strcmp(cfg->control_allow_ip, "any")) return 1;            // explicit opt-out (a warning is printed at start-up)
     uint32_t allowed;
     if (cfg_parse_ipv4(cfg->control_allow_ip, &allowed) != 0) return 0;
     return peer->sin_family == AF_INET && peer->sin_addr.s_addr == htonl(allowed);
@@ -24,7 +25,10 @@ static inline int acl_allows(const workcell_config_t *cfg, const struct sockaddr
 
 static inline void acl_warn_if_open(const workcell_config_t *cfg, const char *who) {
     if (cfg->control_allow_ip[0] == '\0') {
-        fprintf(stderr, "[%s] WARNING: control_allow_ip is not set - any host can send control commands\n", who);
+        fprintf(stderr, "[%s] control_allow_ip is not set: control commands and video ingest are REFUSED "
+                        "(set it to the dashboard host's address, or to 'any' to disable the filter)\n", who);
+    } else if (!strcmp(cfg->control_allow_ip, "any")) {
+        fprintf(stderr, "[%s] WARNING: control_allow_ip=any - any host can send control commands\n", who);
     }
 }
 

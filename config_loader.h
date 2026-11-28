@@ -42,6 +42,7 @@ typedef struct {
 
     // Vision
     uint32_t bg_warmup_frames;
+    int bg_learn_quiet_frames;  // zone must be quiet this many consecutive frames before a (re)learned background is trusted
     int diff_threshold;
     float cutoff_margin_px;
     float freeze_margin_px;
@@ -53,7 +54,7 @@ typedef struct {
     int telemetry_port;
     int cam_ingest_port;
     int frame_stream_port;
-    char control_allow_ip[40];  // "" = accept control from anywhere (logged as a warning)
+    char control_allow_ip[40];  // "" = refuse control (fail closed), "any" = no filter (logged as a warning)
 
     safety_zone_t zone;
 } workcell_config_t;
@@ -85,6 +86,7 @@ static inline void config_set_defaults(workcell_config_t *cfg) {
     cfg->sim_width               = 320;
     cfg->sim_height              = 240;
     cfg->bg_warmup_frames        = 20;
+    cfg->bg_learn_quiet_frames   = 30;
     cfg->diff_threshold          = 38;
     cfg->cutoff_margin_px        = 15.0f;
     cfg->freeze_margin_px        = 30.0f;
@@ -220,6 +222,7 @@ static inline int config_validate(const workcell_config_t *c, char *err, size_t 
         CFG_FAIL("sim_width/sim_height out of range");
 
     if (c->bg_warmup_frames < 1 || c->bg_warmup_frames > 10000) CFG_FAIL("bg_warmup_frames must be 1..10000");
+    if (c->bg_learn_quiet_frames < 1 || c->bg_learn_quiet_frames > 1000) CFG_FAIL("bg_learn_quiet_frames must be 1..1000");
     if (c->diff_threshold < 5 || c->diff_threshold > 250) CFG_FAIL("diff_threshold must be 5..250");
     if (c->cutoff_margin_px < 0.0f || c->cutoff_margin_px > 200.0f) CFG_FAIL("cutoff_margin_px must be 0..200");
     if (c->freeze_margin_px < c->cutoff_margin_px || c->freeze_margin_px > 300.0f)
@@ -234,7 +237,7 @@ static inline int config_validate(const workcell_config_t *c, char *err, size_t 
     for (int i = 0; i < 3; i++) if (ports[i] < 1024 || ports[i] > 65535) CFG_FAIL("ports must be 1024..65535");
     if (ports[0] == ports[1] || ports[0] == ports[2] || ports[1] == ports[2]) CFG_FAIL("ports must be distinct");
 
-    if (c->control_allow_ip[0]) {
+    if (c->control_allow_ip[0] && strcmp(c->control_allow_ip, "any") != 0) {
         uint32_t a;
         if (cfg_parse_ipv4(c->control_allow_ip, &a) != 0) CFG_FAIL("control_allow_ip is not a valid IPv4 address");
     }
@@ -295,6 +298,7 @@ static inline int config_load(const char *path, workcell_config_t *cfg) {
         else if (!strcmp(k, "sim_width"))   { int t = 0; bad = cfg_parse_int(v, 1, 100000, &t); cfg->sim_width = (uint32_t)t; }
         else if (!strcmp(k, "sim_height"))  { int t = 0; bad = cfg_parse_int(v, 1, 100000, &t); cfg->sim_height = (uint32_t)t; }
         else if (!strcmp(k, "bg_warmup_frames")) { int t = 0; bad = cfg_parse_int(v, 1, 1000000, &t); cfg->bg_warmup_frames = (uint32_t)t; }
+        else if (!strcmp(k, "bg_learn_quiet_frames"))   bad = cfg_parse_int(v, 1, 100000, &cfg->bg_learn_quiet_frames);
         else if (!strcmp(k, "diff_threshold"))          bad = cfg_parse_int(v, 1, 1000, &cfg->diff_threshold);
         else if (!strcmp(k, "cutoff_margin_px"))        bad = cfg_parse_float(v, 0.0f, 10000.0f, &cfg->cutoff_margin_px);
         else if (!strcmp(k, "freeze_margin_px"))        bad = cfg_parse_float(v, 0.0f, 10000.0f, &cfg->freeze_margin_px);
@@ -306,9 +310,9 @@ static inline int config_load(const char *path, workcell_config_t *cfg) {
         else if (!strcmp(k, "frame_stream_port"))       bad = cfg_parse_int(v, 1, 65535, &cfg->frame_stream_port);
         else if (!strcmp(k, "zone_norm"))               bad = cfg_parse_zone_rect(v, &cfg->zone);
         else if (!strcmp(k, "zone_pts"))                bad = cfg_parse_zone_pts(v, &cfg->zone);
-        else { snprintf(err, sizeof(err), "unknown key '%s'", k); rc = -1; break; }
+        else { snprintf(err, sizeof(err), "unknown key '%.100s'", k); rc = -1; break; }
 
-        if (bad) { snprintf(err, sizeof(err), "invalid value for '%s'", k); rc = -1; }
+        if (bad) { snprintf(err, sizeof(err), "invalid value for '%.100s'", k); rc = -1; }
     }
     fclose(f);
 

@@ -108,6 +108,21 @@ static void test_baseline_blocks_reset(void) {
     CHECK(gate_request_reset(&g, T) == RESET_REFUSED_SETTLING, "baseline_valid=0 must block reset");
 }
 
+static void test_baseline_loss_stops_running_machine(void) {
+    TEST("losing the verified background (vision restart / stream swap) stops a running machine");
+    safety_zone_t z = rect_zone(); gate_t g; T = 1000 * MS;
+    gate_params_t p = params(); gate_init(&g, &p, &z, T);
+    feed(&g, 0, 5); gate_request_reset(&g, T);
+    CHECK(g.state == STATE_SAFE_RUN, "running");
+    T += 33 * MS; vision_report_t r = report(0, 0, &g.zone); gate_on_report(&g, &r, T);
+    CHECK(g.state == STATE_WATCHDOG_FAULT && gate_ossd_mv(&g) == 0 && g.reason == FAULT_BASELINE, "0 V while the scene is unverified");
+    CHECK(g.trip_count == 1 && g.latched, "counted and latched");
+    for (int i = 0; i < 40; i++) { T += 33 * MS; r = report(0, 0, &g.zone); gate_on_report(&g, &r, T); }
+    CHECK(gate_request_reset(&g, T) == RESET_REFUSED_SETTLING, "reset refused while still learning");
+    feed(&g, 0, 5);
+    CHECK(gate_request_reset(&g, T) == RESET_OK && g.state == STATE_SAFE_RUN, "reset accepted once the baseline is valid and clear");
+}
+
 static void test_watchdog(void) {
     TEST("lost heartbeat -> 0 V, latched; recovered worker cannot re-energise");
     safety_zone_t z = rect_zone(); gate_t g; T = 1000 * MS;
@@ -284,6 +299,29 @@ static void test_severity_never_downgrades(void) {
     CHECK(g.state == STATE_WATCHDOG_FAULT, "an intrusion report cannot downgrade a watchdog fault");
 }
 
+static void test_zone_change_invalidates_clear_streak(void) {
+    TEST("REGRESSION: a zone change cannot be followed by a reset on frames judged against the old zone");
+    safety_zone_t z1 = rect_zone(); gate_t g; T = 1000 * MS;
+    gate_params_t p = params(); gate_init(&g, &p, &z1, T);
+    feed(&g, 0, 8);
+    CHECK(gate_request_reset(&g, T) == RESET_OK, "baseline: reset accepted on the original zone");
+    feed(&g, 1, 2);                                              // intrusion -> latched fault
+    feed(&g, 0, 10);                                             // plenty of clear frames, all against z1
+    CHECK(gate_reset_check(&g, T) == RESET_OK, "would be accepted before the zone moves");
+    safety_zone_t z2 = z1; z2.vx[0] = 0.3f; z2.vx[3] = 0.3f;     // operator drags the polygon
+    CHECK(gate_set_zone(&g, &z2) == 0, "valid zone accepted");
+    CHECK(gate_request_reset(&g, T) == RESET_REFUSED_SETTLING, "reset refused immediately after a zone change");
+    T += 33 * MS; { vision_report_t r = report(0, 1, &g.zone); gate_on_report(&g, &r, T); }
+    CHECK(gate_request_reset(&g, T) == RESET_REFUSED_SETTLING, "one frame on the new zone is not enough");
+    feed(&g, 0, 6);
+    CHECK(gate_request_reset(&g, T) == RESET_OK, "accepted once clear frames were judged against the new zone");
+    // a report that still carries the old zone must not satisfy the check either
+    feed(&g, 1, 2);
+    safety_zone_t z3 = z1; CHECK(gate_set_zone(&g, &z3) == 0, "zone moved back");
+    { vision_report_t r = report(0, 1, &z2); r.capture_timestamp_ns = T - 2 * MS; T += 33 * MS; r.capture_timestamp_ns = T - 2 * MS; gate_on_report(&g, &r, T); }
+    CHECK(gate_reset_check(&g, T) != RESET_OK, "newest report on the wrong zone never allows a reset");
+}
+
 int main(void) {
     printf("test_gate\n");
     test_boot_is_safe();
@@ -291,6 +329,7 @@ int main(void) {
     test_intrusion_latches_and_no_snap_back();
     test_reset_refused_while_hazard_present();
     test_baseline_blocks_reset();
+    test_baseline_loss_stops_running_machine();
     test_watchdog();
     test_stale_and_bad_reports();
     test_zone_validation();
@@ -299,5 +338,6 @@ int main(void) {
     test_latch_cannot_be_disabled();
     test_test_build_autorecovery_still_gated();
     test_severity_never_downgrades();
+    test_zone_change_invalidates_clear_streak();
     return check_summary("test_gate");
 }

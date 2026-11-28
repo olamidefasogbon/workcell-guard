@@ -7,6 +7,7 @@
 #include <netinet/tcp.h>
 #include <pthread.h>
 #include <sched.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -166,6 +167,16 @@ static int parse_zone(char *save, safety_zone_t *z) {
     return 0;       // range / geometry is validated by the gate, which is the authority
 }
 
+// devctl to the gate that survives a gate restart: the descriptor is re-opened on the next call after a real
+// failure. EINVAL / EPERM are the gate refusing a value (bad zone, latch-off in production), not a dead handle.
+static int gate_devctl(int *fd, const char *path, int dcmd, void *data, size_t n) {
+    if (*fd < 0) *fd = open(path, O_RDWR);
+    if (*fd < 0) return ENOENT;
+    int rc = devctl(*fd, dcmd, data, n, NULL);
+    if (rc != 0 && rc != EINVAL && rc != EPERM) { close(*fd); *fd = -1; }
+    return rc;
+}
+
 int main(int argc, char **argv) {
     const char *cfg_path = "workcell.conf";
     int opt;
@@ -176,6 +187,9 @@ int main(int argc, char **argv) {
 
     if (config_load(cfg_path, &cfg) != 0) return EXIT_FAILURE;
     acl_warn_if_open(&cfg, "telemetry_bridge");
+
+    // A peer that disconnects mid-transfer must produce an error from send()/recv(), not kill this process.
+    signal(SIGPIPE, SIG_IGN);
 
     struct sched_param sp;
     memset(&sp, 0, sizeof(sp));
@@ -239,7 +253,7 @@ int main(int argc, char **argv) {
             if (strcmp(cmd, "ZONE") == 0) {
                 safety_zone_t z;
                 if (parse_zone(save, &z) == 0) {
-                    if (devctl(gate_fd, DCMD_SAFETY_SET_ZONE, &z, sizeof(z), NULL) != 0) {
+                    if (gate_devctl(&gate_fd, cfg.device_path, DCMD_SAFETY_SET_ZONE, &z, sizeof(z)) != 0) {
                         fprintf(stderr, "[telemetry_bridge] gate rejected zone\n");
                     }
                 } else {
@@ -247,12 +261,12 @@ int main(int argc, char **argv) {
                 }
             } else if (strcmp(cmd, "RESET") == 0) {
                 // The gate decides; a refusal is visible in the next status poll (last_reset_result).
-                devctl(gate_fd, DCMD_SAFETY_RESET, NULL, 0, NULL);
+                gate_devctl(&gate_fd, cfg.device_path, DCMD_SAFETY_RESET, NULL, 0);
             } else if (strcmp(cmd, "LATCH") == 0) {
                 char *arg = strtok_r(NULL, " \t\r\n", &save);
                 if (arg && (strcmp(arg, "0") == 0 || strcmp(arg, "1") == 0)) {
                     int32_t val = (arg[0] == '1');
-                    devctl(gate_fd, DCMD_SAFETY_SET_LATCH, &val, sizeof(val), NULL);   // gate refuses val==0 outside test builds
+                    gate_devctl(&gate_fd, cfg.device_path, DCMD_SAFETY_SET_LATCH, &val, sizeof(val));   // gate refuses val==0 outside test builds
                 }
 #ifdef WORKCELL_TEST_HOOKS
             } else if (strcmp(cmd, "CHAOS") == 0) {
@@ -268,7 +282,7 @@ int main(int argc, char **argv) {
 
         safety_status_t st;
         memset(&st, 0, sizeof(st));
-        if (devctl(gate_fd, DCMD_SAFETY_GET_STATUS, &st, sizeof(st), NULL) != 0) {
+        if (gate_devctl(&gate_fd, cfg.device_path, DCMD_SAFETY_GET_STATUS, &st, sizeof(st)) != 0) {
             continue;   // no reply -> the dashboard shows COMMS LOST (never a stale "all clear")
         }
 
@@ -317,6 +331,6 @@ int main(int argc, char **argv) {
     }
 
     close(sock);
-    close(gate_fd);
+    if (gate_fd >= 0) close(gate_fd);
     return 0;
 }

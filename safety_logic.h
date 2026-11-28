@@ -198,6 +198,8 @@ static inline int gate_reset_check(const gate_t *g, uint64_t now_ns) {
     if (zone_validate(&g->zone) != ZONE_OK) return RESET_REFUSED_ZONE;
     if (g->last_report.intrusion_detected) return RESET_REFUSED_HAZARD;
     if (!g->last_report.baseline_valid) return RESET_REFUSED_SETTLING;
+    // The newest report must have been evaluated against the polygon the gate holds now.
+    if (!zone_equal(&g->last_report.active_zone, &g->zone)) return RESET_REFUSED_SETTLING;
     if (g->clear_streak < g->p.reset_clear_frames) return RESET_REFUSED_SETTLING;
     return RESET_OK;
 }
@@ -264,6 +266,12 @@ static inline int gate_on_report(gate_t *g, const vision_report_t *r, uint64_t n
         return g->state != before;
     }
 
+    // Detection is only trustworthy against a verified background. A stream swap or a vision restart starts a
+    // teach-in; until it completes, the output must be off.
+    if (!r->baseline_valid && g->state == STATE_SAFE_RUN) {
+        gate_enter_fault(g, STATE_WATCHDOG_FAULT, FAULT_BASELINE, latency_us);
+    }
+
     if (r->intrusion_detected || !r->baseline_valid) {
         g->clear_streak = 0;
     } else if (g->clear_streak < GATE_STREAK_CAP) {
@@ -292,6 +300,7 @@ static inline int gate_set_zone(gate_t *g, const safety_zone_t *z) {
     }
     g->zone = *z;
     g->zone_mismatch_frames = 0;
+    g->clear_streak = 0;          // clear frames judged against the previous polygon prove nothing about this one
     return 0;
 }
 

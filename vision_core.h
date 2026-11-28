@@ -24,6 +24,14 @@
 #include "safety_protocol.h"
 
 #define VC_CELL     8U
+#define VC_TIP_PX   56.0f // reported box covers the blob within this distance of its closest-to-zone cell (a hand, not a whole arm)
+#define VC_RING_PX  20.0f // beyond the freeze margin: the proximity-warning ring. Background is never healed fast here.
+#define VC_STILL_FRAMES 18U // a pixel unchanged this long (outside the zone region) is stale/static: adapt it fast
+#define VC_STILL_DELTA  8   // |frame - previous frame| at or below this counts as unchanged
+#define VC_STILL_RATE   0.07f
+#define VC_REF_MATCH 14   // frame within this of the clean reference = nothing stands here (below diff_threshold, above sensor noise)
+#define VC_GHOST_EDGE 1.5 // mean-gradient margin: background edges must clearly exceed live-frame edges to call a blob a ghost
+#define VC_QUIET_PX 16U  // at most this many foreground pixels in the zone region still counts as "quiet"
 #define VC_MAX_COLS (MAX_FRAME_DIM / VC_CELL)
 #define VC_MAX_ROWS (MAX_FRAME_DIM / VC_CELL)
 
@@ -34,7 +42,9 @@ typedef struct {
     float    zone_adapt_rate;    // very slow drift compensation inside the freeze region (scene clear only)
     uint32_t cell_hit_min;       // foreground pixels (of 64) for a cell to be active
     uint32_t min_blob_cells;     // smallest blob (in cells) that is reported
-    uint32_t warmup_frames;      // frames after a reseed before baseline_valid
+    uint32_t warmup_frames;      // minimum learning frames after a (re)seed
+    float    learn_rate;         // fast background adaptation while learning (heals a seed that contained a moving object)
+    uint32_t learn_quiet_frames; // learning ends only after the zone region has been quiet this many frames in a row
 } vision_params_t;
 
 typedef struct {
@@ -50,11 +60,17 @@ typedef struct {
     uint32_t w, h, epoch;
     int      have_stream;
     uint32_t frames_since_reseed;
+    uint32_t quiet_run;          // consecutive frames with (almost) no foreground in the zone region
+    int      learning;           // 1 until the zone region has been quiet long enough
     int      mask_valid;
     safety_zone_t mask_zone;
     uint8_t  smooth[MAX_FRAME_PIXELS];
     float    bg[MAX_FRAME_PIXELS];
-    uint8_t  freeze[MAX_FRAME_PIXELS];
+    uint8_t  ref[MAX_FRAME_PIXELS];       // clean-scene snapshot taken when teach-in ends (never adapts)
+    int      ref_valid;
+    uint8_t  prev[MAX_FRAME_PIXELS];      // previous smoothed frame
+    uint8_t  still[MAX_FRAME_PIXELS];     // consecutive frames this pixel has been unchanged (saturating)
+    uint8_t  freeze[MAX_FRAME_PIXELS];    // 1 = frozen (zone + freeze margin), 2 = warning ring, 0 = free
     uint8_t  active[VC_MAX_ROWS][VC_MAX_COLS];
     uint8_t  visited[VC_MAX_ROWS][VC_MAX_COLS];
     uint16_t qx[VC_MAX_ROWS * VC_MAX_COLS];
@@ -204,8 +220,9 @@ static inline void vc_build_freeze_mask(vision_ctx_t *c, const safety_zone_t *z,
         if (py[i] > maxy) maxy = py[i];
     }
     memset(c->freeze, 0, (size_t)w * h);
-    int x_lo = (int)floorf(minx - margin), x_hi = (int)ceilf(maxx + margin);
-    int y_lo = (int)floorf(miny - margin), y_hi = (int)ceilf(maxy + margin);
+    const float reach = margin + VC_RING_PX;
+    int x_lo = (int)floorf(minx - reach), x_hi = (int)ceilf(maxx + reach);
+    int y_lo = (int)floorf(miny - reach), y_hi = (int)ceilf(maxy + reach);
     if (x_lo < 0) x_lo = 0;
     if (y_lo < 0) y_lo = 0;
     if (x_hi >= (int)w) x_hi = (int)w - 1;
@@ -214,12 +231,15 @@ static inline void vc_build_freeze_mask(vision_ctx_t *c, const safety_zone_t *z,
     for (int y = y_lo; y <= y_hi; y++) {
         for (int x = x_lo; x <= x_hi; x++) {
             float fx = (float)x, fy = (float)y;
-            int frozen = vc_point_in_poly(fx, fy, px, py, n);
-            for (uint32_t i = 0; !frozen && i < n; i++) {
+            int inside = vc_point_in_poly(fx, fy, px, py, n);
+            float dmin = inside ? 0.0f : 9999.0f;
+            for (uint32_t i = 0; !inside && i < n; i++) {
                 uint32_t j = (i + 1) % n;
-                if (vc_dist_pt_to_seg(fx, fy, px[i], py[i], px[j], py[j]) <= margin) frozen = 1;
+                float d = vc_dist_pt_to_seg(fx, fy, px[i], py[i], px[j], py[j]);
+                if (d < dmin) dmin = d;
             }
-            if (frozen) c->freeze[(size_t)y * w + (size_t)x] = 1;
+            if (dmin <= margin) c->freeze[(size_t)y * w + (size_t)x] = 1;
+            else if (dmin <= reach) c->freeze[(size_t)y * w + (size_t)x] = 2;
         }
     }
 }
@@ -244,7 +264,12 @@ static inline int vision_process(vision_ctx_t *c, const uint8_t *frame, uint32_t
     if (!c->have_stream || w != c->w || h != c->h || epoch != c->epoch) {
         c->w = w; c->h = h; c->epoch = epoch; c->have_stream = 1;
         for (size_t i = 0; i < total; i++) c->bg[i] = (float)c->smooth[i];
+        memcpy(c->prev, c->smooth, total);
+        memset(c->still, 0, total);
+        c->ref_valid = 0;
         c->frames_since_reseed = 0;
+        c->quiet_run = 0;
+        c->learning = 1;      // teach-in: baseline_valid stays 0 until the zone has settled
         c->mask_valid = 0;
         out->reseeded = 1;
     }
@@ -308,27 +333,82 @@ static inline int vision_process(vision_ctx_t *c, const uint8_t *frame, uint32_t
                 }
             }
             if (tail < p->min_blob_cells) continue;
+
+            // GHOST TEST (edge comparison). A real object has edges in the LIVE frame (it stands out against
+            // the wall); a ghost - a spot where the learned background still holds an object that has since
+            // left - has its edges in the BACKGROUND while the live frame there is flat wall.
+            double g_live = 0.0, g_bg = 0.0; size_t g_px = 0;
+            for (uint32_t k = 0; k < tail; k++) {
+                uint32_t gx0 = c->qx[k] * VC_CELL, gy0 = c->qy[k] * VC_CELL;
+                for (uint32_t yy = gy0; yy < gy0 + VC_CELL; yy++) {
+                    if (yy < 1 || yy + 1 >= h) continue;
+                    for (uint32_t xx = gx0; xx < gx0 + VC_CELL; xx++) {
+                        if (xx < 1 || xx + 1 >= w) continue;
+                        size_t i = (size_t)yy * w + xx;
+                        g_live += fabsf((float)c->smooth[i + 1] - (float)c->smooth[i - 1]) + fabsf((float)c->smooth[i + w] - (float)c->smooth[i - w]);
+                        g_bg   += fabsf(c->bg[i + 1] - c->bg[i - 1]) + fabsf(c->bg[i + w] - c->bg[i - w]);
+                        g_px++;
+                    }
+                }
+            }
+            const int ghost = g_px > 0 && (g_bg / (double)g_px) > 2.0 * (g_live / (double)g_px) + VC_GHOST_EDGE;
+
+            // Distance is measured per CELL of the blob (the real shape), not per bounding rectangle:
+            // an arm reaching in from the edge is judged by its hand, and an L-shaped blob whose
+            // rectangle overlaps the zone but whose pixels do not is no longer a false stop.
+            // Cells are a superset of the detected pixels at 8 px granularity, and cutoff_margin_px
+            // (>= 2 cells) covers the fringe.
+            uint8_t intr = 0;
+            float d = 9999.0f;
+            uint32_t tip = 0;                       // index (in the BFS queue) of the cell closest to the zone
+            for (uint32_t k = 0; k < tail; k++) {
+                float cx0 = (float)(c->qx[k] * VC_CELL), cy0 = (float)(c->qy[k] * VC_CELL);
+                uint8_t ci = 0; float cd = 0.0f;
+                vc_eval_poly_rect(px, py, zone->num_pts, cx0, cy0, cx0 + (float)(VC_CELL - 1), cy0 + (float)(VC_CELL - 1), &ci, &cd);
+                if (ci) { intr = 1; d = 0.0f; tip = k; break; }
+                if (cd < d) { d = cd; tip = k; }
+            }
+            if (!intr && d <= p->cutoff_margin_px) intr = 1;
+
+            // A ghost that is not within trip distance is a defect of the background, not an object: restore the
+            // background from the live frame (outside the trip region) and do not report it. A ghost that IS
+            // within trip distance stays a (fail-safe) intrusion until the scene is re-taught.
+            if (ghost && !intr) {
+                for (uint32_t k = 0; k < tail; k++) {
+                    uint32_t gx0 = c->qx[k] * VC_CELL, gy0 = c->qy[k] * VC_CELL;
+                    for (uint32_t yy = gy0; yy < gy0 + VC_CELL && yy < h; yy++)
+                        for (uint32_t xx = gx0; xx < gx0 + VC_CELL && xx < w; xx++) {
+                            size_t i = (size_t)yy * w + xx;
+                            if (c->freeze[i] != 1) c->bg[i] = (float)c->smooth[i];
+                        }
+                }
+                continue;
+            }
             blobs++;
 
-            // Tighten the box to the actual foreground pixels (against the un-updated background).
-            uint32_t tx0 = cmax_x, ty0 = cmax_y, tx1 = cmin_x, ty1 = cmin_y;
-            for (uint32_t yy = cmin_y; yy <= cmax_y && yy < h; yy++) {
-                for (uint32_t xx = cmin_x; xx <= cmax_x && xx < w; xx++) {
-                    size_t i = (size_t)yy * w + xx;
-                    if (fabsf((float)c->smooth[i] - c->bg[i]) > p->diff_threshold) {
-                        if (xx < tx0) tx0 = xx;
-                        if (xx > tx1) tx1 = xx;
-                        if (yy < ty0) ty0 = yy;
-                        if (yy > ty1) ty1 = yy;
+            // Reported box = the leading tip (the part of the blob nearest the zone, VC_TIP_PX around
+            // the closest cell), tightened to foreground pixels. Display only; it never drives the output.
+            const float tipx = (float)(c->qx[tip] * VC_CELL) + VC_CELL * 0.5f;
+            const float tipy = (float)(c->qy[tip] * VC_CELL) + VC_CELL * 0.5f;
+            uint32_t tx0 = w, ty0 = h, tx1 = 0, ty1 = 0;
+            for (uint32_t k = 0; k < tail; k++) {
+                float ddx_ = (float)(c->qx[k] * VC_CELL) + VC_CELL * 0.5f - tipx;
+                float ddy_ = (float)(c->qy[k] * VC_CELL) + VC_CELL * 0.5f - tipy;
+                if (fabsf(ddx_) > VC_TIP_PX || fabsf(ddy_) > VC_TIP_PX) continue;
+                uint32_t x0 = c->qx[k] * VC_CELL, y0 = c->qy[k] * VC_CELL;
+                for (uint32_t yy = y0; yy < y0 + VC_CELL && yy < h; yy++) {
+                    for (uint32_t xx = x0; xx < x0 + VC_CELL && xx < w; xx++) {
+                        size_t i = (size_t)yy * w + xx;
+                        if (fabsf((float)c->smooth[i] - c->bg[i]) > p->diff_threshold) {
+                            if (xx < tx0) tx0 = xx;
+                            if (xx > tx1) tx1 = xx;
+                            if (yy < ty0) ty0 = yy;
+                            if (yy > ty1) ty1 = yy;
+                        }
                     }
                 }
             }
             if (tx1 < tx0 || ty1 < ty0) { tx0 = cmin_x; ty0 = cmin_y; tx1 = cmax_x; ty1 = cmax_y; }
-
-            uint8_t intr = 0;
-            float d = 999.0f;
-            vc_eval_poly_rect(px, py, zone->num_pts, (float)tx0, (float)ty0, (float)tx1, (float)ty1, &intr, &d);
-            if (!intr && d <= p->cutoff_margin_px) intr = 1;
 
             int better = (intr && !best_intr) || (intr == best_intr && d < best_dist) || blobs == 1;
             if (better) {
@@ -347,21 +427,67 @@ static inline int vision_process(vision_ctx_t *c, const uint8_t *frame, uint32_t
     }
 
     // --- background update (after detection) ---
+    // Foreground pixels in the zone region (zone + freeze margin), measured against the background as it is now.
+    uint32_t fg_zone = 0;
     for (size_t i = 0; i < total; i++) {
-        float diff = fabsf((float)c->smooth[i] - c->bg[i]);
-        float rate;
-        if (c->freeze[i]) {
-            // Inside / next to the hazard zone: only drift-compensate while NOTHING is visible anywhere.
-            if (blobs > 0) continue;
-            rate = p->zone_adapt_rate;
-        } else {
-            rate = (diff < 18.0f) ? 0.05f : 0.005f;
+        if (c->freeze[i] == 1 && fabsf((float)c->smooth[i] - c->bg[i]) > p->diff_threshold) fg_zone++;
+    }
+    const int zone_quiet = fg_zone <= VC_QUIET_PX;
+
+    if (c->learning) {
+        // TEACH-IN. Adapt everywhere, fast: a seed that happened to contain a moving object (an operator
+        // standing in the zone when the worker started) heals within ~1 s instead of becoming a permanent
+        // phantom. Detection still runs, but baseline_valid stays 0, so the gate keeps the machine stopped
+        // and refuses a reset until the zone has been quiet for learn_quiet_frames in a row.
+        // A person who stays in the zone for the whole teach-in is learned as background: commissioning
+        // requires an empty zone, and the operator's deliberate reset is the confirmation.
+        for (size_t i = 0; i < total; i++)
+            c->bg[i] = (1.0f - p->learn_rate) * c->bg[i] + p->learn_rate * (float)c->smooth[i];
+        c->quiet_run = zone_quiet ? c->quiet_run + 1 : 0;
+        if (c->frames_since_reseed + 1 >= p->warmup_frames && c->quiet_run >= p->learn_quiet_frames) {
+            c->learning = 0;
+            // The verified-quiet scene becomes the clean reference used to cancel ghosts (see below).
+            for (size_t i = 0; i < total; i++) c->ref[i] = (uint8_t)(c->bg[i] + 0.5f);
+            c->ref_valid = 1;
         }
-        c->bg[i] = (1.0f - rate) * c->bg[i] + rate * (float)c->smooth[i];
+    } else {
+        for (size_t i = 0; i < total; i++) {
+            float diff = fabsf((float)c->smooth[i] - c->bg[i]);
+            float rate;
+            int d_prev = (int)c->smooth[i] - (int)c->prev[i];
+            if (d_prev < 0) d_prev = -d_prev;
+            if (d_prev <= VC_STILL_DELTA) { if (c->still[i] < 255) c->still[i]++; } else c->still[i] = 0;
+            // GHOST CANCEL. If the live frame matches the clean reference, nothing stands at this pixel, so
+            // whatever the adaptive background learned here (a hand that rested, an object that left) is
+            // contamination: restore it immediately. A real object never matches the clean scene, so this
+            // cannot hide one; it only removes trackers left on empty wall, in every region incl. the ring.
+            if (c->ref_valid && diff > 18.0f &&
+                fabsf((float)c->smooth[i] - (float)c->ref[i]) <= (float)VC_REF_MATCH) {
+                c->bg[i] = (float)c->smooth[i];
+                continue;
+            }
+            if (c->freeze[i] == 1) {
+                // Inside / next to the hazard zone: never adapt while anything is there (a stationary
+                // intruder must not be learned); only compensate slow drift while the zone region is clear.
+                if (!zone_quiet) continue;
+                rate = p->zone_adapt_rate;
+            } else {
+                // Warning ring: follows lighting drift (small diffs) but a person standing still there is learned
+                // away only over ~25 s instead of ~7 s, so the proximity warning holds while they stay.
+                rate = (diff < 18.0f) ? 0.05f : (c->freeze[i] == 2 ? p->zone_adapt_rate : 0.005f);
+                // Stale/static foreground well away from the zone (an object that rested and left, or one that
+                // has stopped): heal it quickly so the tracker follows the real mover. A moving object changes
+                // its pixels and never reaches VC_STILL_FRAMES; the warning ring is excluded so a person
+                // standing still next to the zone is not learned away.
+                if (c->freeze[i] == 0 && c->still[i] >= VC_STILL_FRAMES) rate = VC_STILL_RATE;
+            }
+            c->bg[i] = (1.0f - rate) * c->bg[i] + rate * (float)c->smooth[i];
+        }
     }
 
+    memcpy(c->prev, c->smooth, total);
     if (c->frames_since_reseed < 0xFFFFFFFFU) c->frames_since_reseed++;
-    out->baseline_valid = (c->frames_since_reseed >= p->warmup_frames) ? 1 : 0;
+    out->baseline_valid = c->learning ? 0 : 1;
     return 0;
 }
 

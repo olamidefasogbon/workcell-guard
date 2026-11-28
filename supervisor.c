@@ -111,8 +111,9 @@ int main(int argc, char **argv) {
             if (now_ms() - started > grace_ms) {
                 if (gate_fd < 0) gate_fd = open(cfg.device_path, O_RDONLY);
                 safety_status_t st;
-                if (gate_fd >= 0 && devctl(gate_fd, DCMD_SAFETY_GET_STATUS, &st, sizeof(st), NULL) == 0 &&
-                    st.heartbeat_age_ms > (uint32_t)cfg.hang_kill_ms) {
+                int dc = gate_fd >= 0 ? devctl(gate_fd, DCMD_SAFETY_GET_STATUS, &st, sizeof(st), NULL) : -1;
+                if (gate_fd >= 0 && dc != 0) { close(gate_fd); gate_fd = -1; }   // gate restarted: reopen next pass
+                if (dc == 0 && st.heartbeat_age_ms > (uint32_t)cfg.hang_kill_ms) {
                     fprintf(stderr, "[supervisor] worker PID %d silent for %u ms - killing\n", (int)pid, st.heartbeat_age_ms);
                     kill(pid, SIGKILL);
                     waitpid(pid, &status, 0);
