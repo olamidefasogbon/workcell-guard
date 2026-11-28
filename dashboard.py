@@ -84,184 +84,173 @@ HTML_PAGE = """<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Workcell Guard — QNX 8.0 Type-4 Optical Safety Controller</title>
+<meta name="color-scheme" content="dark">
+<title>Workcell Guard</title>
 <style>
   :root {
-    --bg: #09090b;
-    --surface: #111113;
-    --surface-2: #18181b;
-    --border: #27272a;
-    --border-strong: #3f3f46;
-    --text: #fafafa;
-    --text-muted: #a1a1aa;
-    --text-dim: #71717a;
-    --ok: #10b981;
-    --ok-bg: rgba(16, 185, 129, 0.12);
-    --warn: #f59e0b;
-    --warn-bg: rgba(245, 158, 11, 0.12);
-    --danger: #ef4444;
-    --danger-bg: rgba(239, 68, 68, 0.14);
-    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-    --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    /* One neutral ramp. Colour is reserved for state (ok / warning / stopped) and the one accent. */
+    --deep: #0f0f10;
+    --bg: #141415;
+    --card: #19191b;
+    --raised: #232325;
+    --line: rgba(237, 237, 237, 0.08);
+    --line-strong: rgba(237, 237, 237, 0.14);
+    --text: #ededed;
+    --text-2: #a1a1a6;
+    --text-3: #85858b;
+    --ok: #4cc38a;
+    --warn: #e5a437;
+    --danger: #e5484d;
+    --accent: #5bb5e8;
+    --mono: "Cascadia Mono", "SF Mono", ui-monospace, Consolas, "Liberation Mono", monospace;
+    --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", sans-serif;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   * { box-sizing: border-box; }
   body {
     margin: 0; background: var(--bg); color: var(--text);
-    font-family: var(--sans); font-size: 13px; line-height: 1.5;
+    font-family: var(--sans); font-size: 14px; line-height: 20px;
     -webkit-font-smoothing: antialiased;
   }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-  .topbar {
-    position: sticky; top: 0; z-index: 20;
-    background: rgba(9, 9, 11, 0.9); backdrop-filter: blur(12px);
-    border-bottom: 1px solid var(--border);
-  }
+  /* ---- header ---- */
+  .topbar { position: sticky; top: 0; z-index: 20; background: var(--deep); border-bottom: 1px solid var(--line); }
   .topbar-inner {
-    max-width: 1380px; margin: 0 auto; padding: 12px 24px;
+    max-width: 1600px; margin: 0 auto; padding: 12px 32px;
     display: flex; justify-content: space-between; align-items: center; gap: 16px;
   }
-  .brand { display: flex; align-items: center; gap: 12px; }
-  .brand-mark {
-    width: 28px; height: 28px; border-radius: 6px;
-    background: var(--surface-2); border: 1px solid var(--border-strong);
-    display: grid; place-items: center; font-family: var(--mono);
-    font-weight: 700; font-size: 12px; color: var(--ok);
-  }
-  .brand h1 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
-  .brand span { font-size: 11px; color: var(--text-dim); font-family: var(--mono); }
+  .brand h1 { margin: 0; font-size: 16px; line-height: 20px; font-weight: 500; }
+  .brand span { display: block; font-size: 12px; line-height: 16px; color: var(--text-3); font-family: var(--mono); }
+  .top-actions { display: flex; align-items: center; gap: 16px; }
+  .heartbeat { font-family: var(--mono); font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .heartbeat b { font-weight: 400; color: var(--text-2); }
 
-  .top-actions { display: flex; align-items: center; gap: 10px; }
   .status-pill {
-    display: inline-flex; align-items: center; gap: 8px;
-    padding: 6px 14px; border-radius: 999px;
-    font-family: var(--mono); font-size: 12px; font-weight: 600;
-    border: 1px solid var(--border); background: var(--surface); color: var(--text-muted);
+    display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px;
+    border-radius: 8px; border: 1px solid var(--line-strong); background: var(--card);
+    font-size: 13px; font-weight: 500; color: var(--text); white-space: nowrap;
   }
-  .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-dim); }
-  .status-pill.SAFE_RUN { background: var(--ok-bg); border-color: rgba(16,185,129,0.4); color: var(--ok); }
-  .status-pill.SAFE_RUN .status-dot { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
-  .status-pill.WARN_SLS { background: var(--warn-bg); border-color: rgba(245,158,11,0.45); color: var(--warn); }
-  .status-pill.WARN_SLS .status-dot { background: var(--warn); box-shadow: 0 0 10px var(--warn); }
-  .status-pill.INTRUSION_HALT { background: var(--danger-bg); border-color: rgba(239,68,68,0.5); color: var(--danger); }
-  .status-pill.INTRUSION_HALT .status-dot { background: var(--danger); box-shadow: 0 0 12px var(--danger); }
-  .status-pill.WATCHDOG_FAULT { background: var(--danger-bg); border-color: rgba(245,158,11,0.5); color: var(--warn); }
-  .status-pill.WATCHDOG_FAULT .status-dot { background: var(--warn); }
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); flex: none; }
+  .status-pill.SAFE_RUN .status-dot { background: var(--ok); }
+  .status-pill.WARN_SLS .status-dot { background: var(--warn); }
+  .status-pill.INTRUSION_HALT .status-dot { background: var(--danger); }
+  .status-pill.WATCHDOG_FAULT .status-dot { background: var(--danger); }
 
-  .container {
-    max-width: 1380px; margin: 0 auto; padding: 20px 24px;
-    display: flex; flex-direction: column; gap: 18px;
-  }
+  /* ---- page ---- */
+  .container { max-width: 1600px; margin: 0 auto; padding: 24px 32px 48px; display: flex; flex-direction: column; gap: 24px; }
 
-  .kpi-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
-  .kpi {
-    background: var(--surface); border: 1px solid var(--border);
-    border-radius: 8px; padding: 12px 14px;
-  }
-  .kpi-label { font-size: 11px; color: var(--text-muted); margin-bottom: 3px; }
+  .kpi-grid { display: grid; grid-template-columns: 1.3fr repeat(4, 1fr); gap: 16px; }
+  .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 20px; min-width: 0; }
+  .kpi-label { font-size: 13px; color: var(--text-2); }
   .kpi-value {
-    font-family: var(--mono); font-size: 18px; font-weight: 600;
-    font-variant-numeric: tabular-nums; color: var(--text);
+    margin-top: 4px; font-family: var(--mono); font-size: 28px; line-height: 36px; font-weight: 500;
+    font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
-  .kpi-sub { font-size: 11px; color: var(--text-dim); font-family: var(--mono); margin-top: 2px; }
+  .kpi-value.small { font-size: 16px; line-height: 36px; }
+  .kpi-sub { margin-top: 4px; font-size: 12px; line-height: 16px; color: var(--text-3); font-family: var(--mono); font-variant-numeric: tabular-nums; }
 
-  .workspace {
-    display: grid; grid-template-columns: 1.45fr 1fr; gap: 18px; align-items: start;
-  }
-  .panel {
-    background: var(--surface); border: 1px solid var(--border);
-    border-radius: 10px; overflow: hidden;
-  }
+  .workspace { display: grid; grid-template-columns: 1.6fr 1fr; gap: 24px; align-items: start; }
+  .right-stack { display: flex; flex-direction: column; gap: 24px; }
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
   .panel-header {
-    padding: 10px 14px; border-bottom: 1px solid var(--border);
-    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    padding: 12px 20px; border-bottom: 1px solid var(--line);
+    display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 48px;
   }
-  .panel-title { font-size: 13px; font-weight: 600; color: var(--text); }
-  .panel-meta { font-family: var(--mono); font-size: 11px; color: var(--text-dim); }
-  .panel-body { padding: 14px; }
+  .panel-title { font-size: 14px; font-weight: 500; }
+  .panel-meta { font-family: var(--mono); font-size: 12px; color: var(--text-3); }
+  .panel-body { padding: 20px; }
 
   .viewport-wrap {
-    position: relative; background: #050506;
-    border: 1px solid var(--border); border-radius: 6px;
+    position: relative; background: var(--deep); border: 1px solid var(--line); border-radius: 8px;
     overflow: hidden; aspect-ratio: 4 / 3; cursor: crosshair;
   }
   canvas { width: 100%; height: 100%; display: block; }
 
-  .toolbar-strip {
-    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
-    gap: 8px; margin-top: 10px;
-  }
-  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 11px; color: var(--text-muted); }
-  .legend-item { display: inline-flex; align-items: center; gap: 6px; }
-  .swatch { width: 9px; height: 9px; border-radius: 2px; }
+  .toolbar-strip { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-top: 16px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 12px; color: var(--text-2); }
+  .legend-item { display: inline-flex; align-items: center; gap: 8px; }
+  .swatch { width: 8px; height: 8px; border-radius: 50%; }
 
-  .right-stack { display: flex; flex-direction: column; gap: 16px; }
+  .twin-wrap { background: var(--deep); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .relay-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 16px; }
+  .relay-box { background: var(--raised); border-radius: 8px; padding: 8px 12px; min-width: 0; }
+  .relay-lbl { font-size: 12px; line-height: 16px; color: var(--text-3); }
+  .relay-val { margin-top: 4px; font-family: var(--mono); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
 
-  .twin-wrap {
-    background: #070709; border: 1px solid var(--border); border-radius: 6px; overflow: hidden;
-  }
-  .relay-grid {
-    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px;
-  }
-  .relay-box {
-    background: var(--surface-2); border: 1px solid var(--border);
-    border-radius: 6px; padding: 8px 10px; font-family: var(--mono);
-  }
-  .relay-lbl { font-size: 10px; color: var(--text-dim); }
-  .relay-val { font-size: 13px; font-weight: 600; margin-top: 2px; }
-
+  /* ---- controls ---- */
   .btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
   button {
-    flex: 1; padding: 7px 11px; border-radius: 6px;
-    font-family: var(--sans); font-size: 12px; font-weight: 500;
-    cursor: pointer; border: 1px solid var(--border-strong);
-    background: var(--surface-2); color: var(--text);
-    transition: background 0.15s, border-color 0.15s;
+    flex: 1; height: 32px; padding: 0 12px; border-radius: 8px;
+    font-family: var(--sans); font-size: 13px; font-weight: 500; line-height: 1;
+    cursor: pointer; border: 1px solid var(--line-strong);
+    background: var(--raised); color: var(--text);
+    transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease);
   }
-  button:hover { background: #27272a; }
-  button.primary { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 600; }
-  button.primary:hover { background: #e4e4e7; }
-  button.danger-btn { border-color: rgba(239,68,68,0.45); color: #fca5a5; }
-  button.danger-btn:hover { background: rgba(239,68,68,0.16); }
+  button:hover { background: #2c2c2f; }
+  button:active { transform: scale(0.98); }
+  button:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+  button.primary { background: var(--text); color: var(--deep); border-color: var(--text); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4); }
+  button.primary:hover { background: #fff; }
+  button.danger-btn { color: var(--danger); border-color: rgba(229, 72, 77, 0.35); background: transparent; }
+  button.danger-btn:hover { background: rgba(229, 72, 77, 0.10); }
+  button.compact { flex: 0 0 auto; height: 28px; padding: 0 10px; font-size: 12px; }
+  .top-actions button { flex: 0 0 auto; }
 
   .dropzone {
-    border: 1px dashed var(--border-strong); background: var(--surface-2);
-    border-radius: 8px; padding: 12px; text-align: center; cursor: pointer;
+    border: 1px dashed var(--line-strong); background: transparent; border-radius: 8px;
+    padding: 16px; text-align: center; cursor: pointer;
+    transition: border-color 140ms var(--ease), background-color 140ms var(--ease);
   }
-  .dropzone:hover, .dropzone.dragover { border-color: var(--text-muted); background: #1f1f23; }
-  .dropzone-title { font-size: 12px; font-weight: 500; color: var(--text); }
-  .dropzone-sub { font-size: 11px; color: var(--text-dim); margin-top: 2px; }
+  .dropzone:hover, .dropzone.dragover { border-color: var(--accent); background: var(--raised); }
+  .dropzone-title { font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+  .dropzone-sub { margin-top: 4px; font-size: 12px; color: var(--text-3); }
+  .feed-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+  .feed-actions button { flex: none; }
 
-  .console-box {
-    background: #050506; font-family: var(--mono); font-size: 12px;
-    line-height: 1.6; height: 220px; overflow-y: auto; padding: 10px 14px;
+  /* ---- event log ---- */
+  .console-box { background: var(--deep); font-family: var(--mono); font-size: 12px; line-height: 20px; height: 240px; overflow-y: auto; padding: 8px 20px; }
+  .log-line { display: flex; gap: 12px; padding: 0; }
+  .log-ts { color: var(--text-3); flex-shrink: 0; font-variant-numeric: tabular-nums; }
+  .log-tag { flex-shrink: 0; width: 88px; }
+  .log-ok .log-tag { color: var(--ok); }
+  .log-warn .log-tag { color: var(--warn); }
+  .log-danger .log-tag { color: var(--danger); }
+  .log-line > span:last-child { color: var(--text-2); }
+  .log-danger > span:last-child { color: var(--text); }
+  .filters { display: flex; align-items: center; gap: 4px; }
+  .filter-btn { flex: 0 0 auto; height: 28px; padding: 0 10px; font-size: 12px; background: transparent; border-color: transparent; color: var(--text-2); }
+  .filter-btn:hover { background: var(--raised); }
+  .filter-btn.active { background: var(--raised); border-color: var(--line-strong); color: var(--text); }
+
+  /* ---- process map ---- */
+  .section-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 12px; }
+  .section-head h2 { margin: 0; font-size: 14px; font-weight: 500; }
+  .topo-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; }
+  .topo-node { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; min-width: 0; }
+  .topo-prio { font-family: var(--mono); font-size: 12px; color: var(--text-3); }
+  .topo-name { margin: 4px 0; font-family: var(--mono); font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+  .topo-desc { font-size: 12px; line-height: 16px; color: var(--text-2); }
+
+  .view-only {
+    position: fixed; right: 16px; bottom: 16px; z-index: 50; padding: 4px 8px; border-radius: 4px;
+    background: var(--raised); color: var(--text-2); border: 1px solid var(--line-strong);
+    font: 12px/16px var(--mono);
   }
-  .log-line { display: flex; gap: 10px; border-bottom: 1px solid rgba(39,39,42,0.35); padding: 2px 0; }
-  .log-ts { color: var(--text-dim); flex-shrink: 0; }
-  .log-tag { flex-shrink: 0; font-weight: 600; width: 78px; }
-  .log-ok { color: var(--ok); }
-  .log-warn { color: var(--warn); }
-  .log-danger { color: var(--danger); }
 
-  .filter-btn {
-    flex: 0 0 auto; padding: 3px 9px; font-size: 11px; border-radius: 5px;
-    background: transparent; border: 1px solid var(--border); color: var(--text-muted);
-  }
-  .filter-btn.active { background: var(--surface-2); border-color: var(--border-strong); color: var(--text); }
-
-  .topo-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
-  .topo-node {
-    background: var(--surface); border: 1px solid var(--border);
-    border-radius: 8px; padding: 10px 12px;
-  }
-  .topo-prio { font-family: var(--mono); font-size: 10px; color: var(--text-dim); }
-  .topo-name { font-family: var(--mono); font-size: 12px; font-weight: 600; color: var(--text); margin: 2px 0; }
-  .topo-desc { font-size: 11px; color: var(--text-muted); }
-
-  @media (max-width: 1024px) {
+  @media (max-width: 1200px) {
     .kpi-grid { grid-template-columns: repeat(2, 1fr); }
     .workspace { grid-template-columns: 1fr; }
     .topo-grid { grid-template-columns: repeat(2, 1fr); }
+  }
+  @media (max-width: 720px) {
+    .topbar-inner, .container { padding-left: 16px; padding-right: 16px; }
+    .topbar-inner { flex-wrap: wrap; }
+    .heartbeat { display: none; }
+    .kpi-grid, .topo-grid, .relay-grid, .feed-actions { grid-template-columns: 1fr; }
+    .panel-header { flex-wrap: wrap; }
+    .panel-body { padding: 16px; }
   }
 </style>
 </head>
@@ -270,17 +259,15 @@ HTML_PAGE = """<!DOCTYPE html>
 <header class="topbar">
   <div class="topbar-inner">
     <div class="brand">
-      <div class="brand-mark">Q8</div>
-      <div>
-        <h1>Workcell Guard &bull; Type-4 Virtual Light Curtain</h1>
-        <span>QNX 8.0 Neutrino RTOS &bull; /dev/safety_gate (ISO 13849-1 Cat. 4)</span>
-      </div>
+      <h1>Workcell Guard</h1>
+      <span>Virtual light curtain &middot; QNX 8.0 &middot; /dev/safety_gate</span>
     </div>
     <div class="top-actions">
-      <button class="primary" style="flex:0 0 auto; padding:6px 14px;" onclick="resetGate()">Reset Interlock</button>
+      <div class="heartbeat">Vision heartbeat <b id="hbText">&mdash;</b></div>
+      <button onclick="resetGate()">Reset</button>
       <div id="stateBadge" class="status-pill">
         <span class="status-dot"></span>
-        <span id="stateText">CONNECTING...</span>
+        <span id="stateText">Connecting</span>
       </div>
     </div>
   </div>
@@ -289,37 +276,37 @@ HTML_PAGE = """<!DOCTYPE html>
 <main class="container">
   <section class="kpi-grid">
     <div class="kpi">
-      <div class="kpi-label">OSSD Safety Relay Output</div>
+      <div class="kpi-label">Safety output</div>
       <div class="kpi-value" id="mOssd" style="color:var(--ok);">24.0 V DC</div>
-      <div class="kpi-sub" id="mBrake">Mechanical Brake: RELEASED</div>
+      <div class="kpi-sub" id="mBrake">Brake released</div>
     </div>
     <div class="kpi">
-      <div class="kpi-label">Deterministic IPC Latency</div>
-      <div class="kpi-value" id="mLatency">-- us</div>
-      <div class="kpi-sub" id="mTripLat">Last E-Stop trip: -- us</div>
+      <div class="kpi-label">Gate latency</div>
+      <div class="kpi-value" id="mLatency">&mdash;</div>
+      <div class="kpi-sub" id="mTripLat">Last trip: none</div>
     </div>
     <div class="kpi">
-      <div class="kpi-label">Laser Curtain Clearance</div>
-      <div class="kpi-value" id="mDist">-- px</div>
-      <div class="kpi-sub">SLS Warn &le; 45 px &bull; Cutoff = 0 px</div>
+      <div class="kpi-label">Clearance to zone</div>
+      <div class="kpi-value" id="mDist">&mdash;</div>
+      <div class="kpi-sub">Warn 45 px &middot; stop 15 px</div>
     </div>
     <div class="kpi">
-      <div class="kpi-label">Processed Frame / Trips</div>
+      <div class="kpi-label">Frame</div>
       <div class="kpi-value" id="mFrame">#0</div>
-      <div class="kpi-sub" id="mTrips">Safety trips: 0</div>
+      <div class="kpi-sub" id="mTrips">Trips: 0</div>
     </div>
     <div class="kpi">
-      <div class="kpi-label">Active Video Stream</div>
-      <div class="kpi-value" id="mSource" style="font-size:14px; padding-top:3px;">Synthetic Stream</div>
-      <div class="kpi-sub">320&times;240 HD /dev/shmem</div>
+      <div class="kpi-label">Video source</div>
+      <div class="kpi-value small" id="mSource">Synthetic stream</div>
+      <div class="kpi-sub">320&times;240 &middot; shared memory</div>
     </div>
   </section>
 
   <section class="workspace">
     <div class="panel">
       <div class="panel-header">
-        <span class="panel-title">Optical Light Curtain &amp; Custom Polygon Boundary</span>
-        <span class="panel-meta">Drag vertices to reshape &bull; Double-click edge to add point</span>
+        <span class="panel-title">Camera view and protection zone</span>
+        <span class="panel-meta">Drag a point to reshape &middot; double-click an edge to add one</span>
       </div>
       <div class="panel-body">
         <div class="viewport-wrap">
@@ -327,14 +314,14 @@ HTML_PAGE = """<!DOCTYPE html>
         </div>
         <div class="toolbar-strip">
           <div class="legend">
-            <span class="legend-item"><span class="swatch" style="background:#10b981;"></span>Clear Laser Curtain (24V)</span>
-            <span class="legend-item"><span class="swatch" style="background:#f59e0b;"></span>Proximity SLS Throttle</span>
-            <span class="legend-item"><span class="swatch" style="background:#ef4444;"></span>Intrusion Cutoff (0V)</span>
+            <span class="legend-item"><span class="swatch" style="background:var(--ok);"></span>Clear (24 V)</span>
+            <span class="legend-item"><span class="swatch" style="background:var(--warn);"></span>Warning, reduced speed</span>
+            <span class="legend-item"><span class="swatch" style="background:var(--danger);"></span>Stopped (0 V)</span>
           </div>
           <div class="btn-row" style="flex:0 0 auto;">
-            <button style="padding:4px 9px; font-size:11px;" onclick="presetPoly('right')">Right Hazard</button>
-            <button style="padding:4px 9px; font-size:11px;" onclick="presetPoly('trap')">Angled Table</button>
-            <button style="padding:4px 9px; font-size:11px;" onclick="presetPoly('lshape')">L-Guard</button>
+            <button class="compact" onclick="presetPoly('right')">Right hazard</button>
+            <button class="compact" onclick="presetPoly('trap')">Angled table</button>
+            <button class="compact" onclick="presetPoly('lshape')">L-guard</button>
           </div>
         </div>
       </div>
@@ -343,54 +330,50 @@ HTML_PAGE = """<!DOCTYPE html>
     <div class="right-stack">
       <div class="panel">
         <div class="panel-header">
-          <span class="panel-title">Protected Actuator: 40-Ton Servo Stamping Press</span>
-          <span class="panel-meta" id="pressMode">NOMINAL 100%</span>
+          <span class="panel-title">Simulated 40-ton servo press</span>
+          <span class="panel-meta" id="pressMode">Nominal 100%</span>
         </div>
         <div class="panel-body">
           <div class="twin-wrap">
-            <canvas id="pressCanvas" width="480" height="190"></canvas>
+            <canvas id="pressCanvas" width="480" height="212"></canvas>
           </div>
           <div class="relay-grid">
             <div class="relay-box">
-              <div class="relay-lbl">OSSD CH1 / CH2</div>
-              <div class="relay-val" id="rOssd" style="color:var(--ok);">24.0V / 24.0V</div>
+              <div class="relay-lbl">Safety outputs</div>
+              <div class="relay-val" id="rOssd" style="color:var(--ok);">24.0 V / 24.0 V</div>
             </div>
             <div class="relay-box">
-              <div class="relay-lbl">SERVO DRIVE</div>
+              <div class="relay-lbl">Press speed</div>
               <div class="relay-val" id="rRpm" style="color:var(--ok);">120 SPM</div>
             </div>
             <div class="relay-box">
-              <div class="relay-lbl">ISO-13849 LATCH</div>
-              <div class="relay-val" id="rLatch">ARMED (ON)</div>
+              <div class="relay-lbl">Restart interlock</div>
+              <div class="relay-val" id="rLatch">Armed</div>
             </div>
           </div>
-          <div class="btn-row" style="margin-top:10px;">
-            <button class="primary" onclick="resetGate()">Reset E-Stop Interlock</button>
-            <button id="latchBtn" onclick="toggleLatch()">Latch Mode: ON</button>
-            <button class="danger-btn" onclick="triggerChaos()">Inject Vision Crash</button>
+          <div class="btn-row" style="margin-top:16px;">
+            <button class="primary" onclick="resetGate()">Reset interlock</button>
+            <button id="latchBtn" onclick="toggleLatch()">Latch: on</button>
+            <button class="danger-btn" onclick="triggerChaos()">Inject vision crash</button>
           </div>
         </div>
       </div>
 
       <div class="panel">
         <div class="panel-header">
-          <span class="panel-title">Workcell Camera Feed Source</span>
-          <span class="panel-meta">TCP :9877 &rarr; /dev/shmem</span>
+          <span class="panel-title">Camera source</span>
+          <span class="panel-meta">TCP 9877 &rarr; shared memory</span>
         </div>
         <div class="panel-body">
           <input type="file" id="videoInput" accept="video/*,.bin" style="display:none" onchange="uploadVideo(this.files[0])">
           <div class="dropzone" id="dropzone" onclick="document.getElementById('videoInput').click()">
-            <div class="dropzone-title" id="uploadTitle">Click or drop a test video (.mp4, .mov)</div>
-            <div class="dropzone-sub">Streams crisp 320&times;240 frames directly into QNX shared memory</div>
+            <div class="dropzone-title" id="uploadTitle">Drop a video (.mp4, .mov) or click to choose</div>
+            <div class="dropzone-sub">Converted to 320&times;240 grayscale and streamed into the gate&rsquo;s shared memory</div>
           </div>
-          <div class="btn-row" style="margin-top:8px;">
-            <button onclick="useSynthetic()">Use Synthetic Workcell Feed</button>
-
-<div style="display:flex;gap:8px;margin-top:8px;">
-  <button type="button" onclick="startSimFeed()" style="flex:1;">Start Simulation</button>
-  <button type="button" onclick="loadSampleRealVideo()" style="flex:1;">Load Sample Real Video</button>
-</div>
-
+          <div class="feed-actions">
+            <button onclick="useSynthetic()">Synthetic feed</button>
+            <button type="button" onclick="startSimFeed()">Start simulation</button>
+            <button type="button" onclick="loadSampleRealVideo()">Sample video</button>
           </div>
         </div>
       </div>
@@ -399,50 +382,55 @@ HTML_PAGE = """<!DOCTYPE html>
 
   <section class="panel">
     <div class="panel-header">
-      <div style="display:flex; align-items:center; gap:10px;">
-        <span class="panel-title">Live QNX Kernel &amp; Safety Gate Event Stream</span>
+      <div style="display:flex; align-items:baseline; gap:12px;">
+        <span class="panel-title">Event log</span>
         <span class="panel-meta" id="logCount">0 events</span>
       </div>
-      <div style="display:flex; align-items:center; gap:6px;">
+      <div class="filters">
         <button class="filter-btn active" onclick="setFilter('ALL', this)">All</button>
-        <button class="filter-btn" onclick="setFilter('OK', this)">OK (Green)</button>
-        <button class="filter-btn" onclick="setFilter('WARN', this)">Warn (Amber)</button>
-        <button class="filter-btn" onclick="setFilter('DANGER', this)">Halt (Red)</button>
+        <button class="filter-btn" onclick="setFilter('OK', this)">Running</button>
+        <button class="filter-btn" onclick="setFilter('WARN', this)">Warnings</button>
+        <button class="filter-btn" onclick="setFilter('DANGER', this)">Stops</button>
         <button class="filter-btn" onclick="clearLogs()">Clear</button>
       </div>
     </div>
     <div class="console-box" id="consoleBox"></div>
   </section>
 
-  <section class="topo-grid">
-    <div class="topo-node">
-      <div class="topo-prio">SCHED_FIFO &bull; PRIO 25</div>
-      <div class="topo-name">/dev/safety_gate</div>
-      <div class="topo-desc">24V OSSD relay manager &amp; 5ms watchdog</div>
+  <section>
+    <div class="section-head">
+      <h2>Processes</h2>
+      <span class="panel-meta">Highest priority first &middot; SCHED_FIFO</span>
     </div>
-    <div class="topo-node">
-      <div class="topo-prio">SCHED_FIFO &bull; PRIO 20</div>
-      <div class="topo-name">supervisor</div>
-      <div class="topo-desc">Self-healing process monitor (250ms respawn)</div>
-    </div>
-    <div class="topo-node">
-      <div class="topo-prio">SCHED_FIFO &bull; PRIO 15</div>
-      <div class="topo-name">cam_feed</div>
-      <div class="topo-desc">30 FPS zero-copy /dev/shmem producer</div>
-    </div>
-    <div class="topo-node">
-      <div class="topo-prio">SCHED_FIFO &bull; PRIO 10</div>
-      <div class="topo-name">vision_worker</div>
-      <div class="topo-desc">2D polygon clearance &amp; cell-density CV</div>
-    </div>
-    <div class="topo-node">
-      <div class="topo-prio">SCHED_FIFO &bull; PRIO 5</div>
-      <div class="topo-name">telemetry_bridge</div>
-      <div class="topo-desc">devctl gateway + HD TCP video server</div>
+    <div class="topo-grid">
+      <div class="topo-node">
+        <div class="topo-prio">Priority 25</div>
+        <div class="topo-name">safety_gate</div>
+        <div class="topo-desc">Output relay, 5 ms watchdog, latched faults</div>
+      </div>
+      <div class="topo-node">
+        <div class="topo-prio">Priority 20</div>
+        <div class="topo-name">supervisor</div>
+        <div class="topo-desc">Respawns a crashed or hung vision worker</div>
+      </div>
+      <div class="topo-node">
+        <div class="topo-prio">Priority 15</div>
+        <div class="topo-name">cam_feed</div>
+        <div class="topo-desc">30 fps frame producer into shared memory</div>
+      </div>
+      <div class="topo-node">
+        <div class="topo-prio">Priority 10</div>
+        <div class="topo-name">vision_worker</div>
+        <div class="topo-desc">Background model, blob tracking, zone clearance</div>
+      </div>
+      <div class="topo-node">
+        <div class="topo-prio">Priority 5</div>
+        <div class="topo-name">telemetry_bridge</div>
+        <div class="topo-desc">Status, commands and frame stream for this page</div>
+      </div>
     </div>
   </section>
 </main>
-
 <script>
 const camCanvas = document.getElementById('camCanvas');
 const ctx = camCanvas.getContext('2d');
@@ -474,7 +462,6 @@ let isDragging = false;
 let telem = null;
 let latestFrameImg = null;
 let pressPhase = 0;
-let scanPhase = 0;
 
 function tsNow() {
   const d = new Date();
@@ -584,7 +571,7 @@ function presetPoly(kind) {
 async function sendPolygonToQnx() {
   if (READ_ONLY) return;
   await fetch('/api/zone', { method: 'POST', body: JSON.stringify({ pts: polyPts }) });
-  pushLog('WARN', 'DEVCTL', `DCMD_SAFETY_SET_ZONE pushed ${polyPts.length}-vertex custom polygon to /dev/safety_gate`);
+  pushLog('WARN', 'DEVCTL', `Zone updated: ${polyPts.length}-point polygon sent to the gate`);
 }
 
 let latchStateLocal = 1;
@@ -599,9 +586,9 @@ async function resetGate() {
     const out = await res.json().catch(() => ({ accepted: false, reason: 'request refused' }));
     await pollTelemetry();
     if (out.accepted) {
-      pushLog('OK', 'DEVCTL', 'DCMD_SAFETY_RESET accepted -> OSSD 24.0V DC re-energized (SAFE_RUN)');
+      pushLog('OK', 'DEVCTL', 'Reset accepted -> output 24.0 V, running');
     } else {
-      pushLog('DANGER', 'DEVCTL', 'RESET REFUSED: ' + (out.reason || 'unknown') + ' -> OSSD stays 0V');
+      pushLog('DANGER', 'DEVCTL', 'Reset refused: ' + (out.reason || 'unknown') + ' -> output stays 0 V');
     }
   } finally {
     actionInFlight = false;
@@ -613,16 +600,16 @@ async function toggleLatch() {
   actionInFlight = true;
   try {
     if (!(telem && telem.test_hooks)) {
-      pushLog('WARN', 'DEVCTL', 'Latch mode is locked ON (ISO 13849-1 restart interlock); it can only be changed in a test-hooks build');
+      pushLog('WARN', 'DEVCTL', 'Latch is locked on (restart interlock); it can only be changed in a test build');
       return;
     }
     const cur = (telem && typeof telem.latch_enabled === 'number') ? telem.latch_enabled : latchStateLocal;
     const next = cur ? 0 : 1;
     latchStateLocal = next;
-    document.getElementById('latchBtn').innerText = 'Latch Mode: ' + (next ? 'ON' : 'OFF');
+    document.getElementById('latchBtn').innerText = 'Latch: ' + (next ? 'on' : 'off');
     await fetch('/api/latch', { method: 'POST', body: JSON.stringify({ enabled: next }) });
     await pollTelemetry();
-    pushLog('WARN', 'DEVCTL', `DCMD_SAFETY_SET_LATCH -> ISO 13849-1 Latch Mode ${next ? 'ENABLED' : 'DISABLED'}`);
+    pushLog('WARN', 'DEVCTL', `Latch ${next ? 'enabled' : 'disabled'}`);
   } finally {
     actionInFlight = false;
   }
@@ -632,7 +619,7 @@ async function triggerChaos() {
   if (actionInFlight) return;
   actionInFlight = true;
   try {
-    pushLog('DANGER', 'CHAOS', 'Injecting SIGKILL into vision_worker PID -> testing QNX 150ms watchdog & 250ms supervisor...');
+    pushLog('DANGER', 'CHAOS', 'Killing vision_worker to test the 150 ms watchdog and the supervisor respawn');
     await fetch('/api/chaos', { method: 'POST' });
     setTimeout(pollTelemetry, 60);
   } finally {
@@ -651,7 +638,7 @@ dz.addEventListener('drop', e => {
 async function uploadVideo(file) {
   if (!file) return;
   const title = document.getElementById('uploadTitle');
-  title.innerText = 'Streaming ' + file.name + ' to QNX...';
+  title.innerText = 'Streaming ' + file.name + '\u2026';
   pushLog('WARN', 'INGEST', `Decoding "${file.name}" to 320x240 grayscale -> /dev/shmem/workcell_cam`);
   try {
     const res = await fetch('/api/upload-video', {
@@ -666,7 +653,7 @@ async function uploadVideo(file) {
       pushLog('OK', 'CAM_FEED', `Hot-swapped /dev/shmem/workcell_cam -> ${file.name} (${out.frames} frames @ 30 FPS)`);
       pushLog('WARN', 'DEVCTL', 'Stream changed: the machine stays stopped while the new background is learned. Keep the zone clear, then press Reset.');
     } else {
-      title.innerText = 'Upload failed — click to retry';
+      title.innerText = 'Upload failed \u00b7 click to retry';
       pushLog('DANGER', 'INGEST', out.error || 'Video decode error');
     }
   } catch (err) {
@@ -676,8 +663,8 @@ async function uploadVideo(file) {
 
 async function useSynthetic() {
   await fetch('/api/use-synthetic', { method: 'POST' });
-  document.getElementById('uploadTitle').innerText = 'Click or drop a test video (.mp4, .mov)';
-  document.getElementById('mSource').innerText = 'Synthetic Stream';
+  document.getElementById('uploadTitle').innerText = 'Drop a video (.mp4, .mov) or click to choose';
+  document.getElementById('mSource').innerText = 'Synthetic stream';
   pushLog('WARN', 'CAM_FEED', 'Switched /dev/shmem/workcell_cam back to synthetic workcell stream');
   pushLog('WARN', 'DEVCTL', 'Stream changed: the machine stays stopped while the new background is learned. Keep the zone clear, then press Reset.');
 }
@@ -699,7 +686,7 @@ let lastGoodTelemetryMs = Date.now();
 function onTelemetryMiss() {
   if (Date.now() - lastGoodTelemetryMs > LINK_LOST_MS) { showLinkLost(); return; }
   const t = document.getElementById('stateText');
-  if (t && !t.innerText.includes('STALE')) t.innerText += ' • STALE DATA';
+  if (t && !t.innerText.includes('stale')) t.innerText += ' \u00b7 stale data';
 }
 
 // Telemetry is gone: never keep showing the last good "24 V / running". Unknown means STOPPED.
@@ -707,15 +694,16 @@ function showLinkLost() {
   telem = null;
   if (connected) {
     connected = false;
-    pushLog('DANGER', 'LINK', 'Telemetry lost - machine state UNKNOWN, assume STOPPED (the gate fails safe independently of this UI)');
+    pushLog('DANGER', 'LINK', 'Telemetry lost - machine state unknown, assume stopped (the gate fails safe independently of this page)');
   }
   document.getElementById('stateBadge').className = 'status-pill WATCHDOG_FAULT';
-  document.getElementById('stateText').innerText = 'COMMS LOST — STATE UNKNOWN';
-  const o = document.getElementById('mOssd'); o.innerText = '-- V'; o.style.color = 'var(--danger)';
-  document.getElementById('mBrake').innerText = 'Link lost — assume brake ENGAGED';
-  const r = document.getElementById('rOssd'); r.innerText = '-- / --'; r.style.color = 'var(--danger)';
-  document.getElementById('rRpm').innerText = 'UNKNOWN';
-  document.getElementById('pressMode').innerText = 'LINK LOST';
+  document.getElementById('stateText').innerText = 'No link \u00b7 state unknown';
+  const o = document.getElementById('mOssd'); o.innerText = '\u2014 V'; o.style.color = 'var(--danger)';
+  document.getElementById('mBrake').innerText = 'No link \u00b7 assume brake engaged';
+  document.getElementById('hbText').innerText = '\u2014';
+  const r = document.getElementById('rOssd'); r.innerText = '\u2014 / \u2014'; r.style.color = 'var(--danger)';
+  document.getElementById('rRpm').innerText = 'Unknown';
+  document.getElementById('pressMode').innerText = 'No link';
 }
 
 async function pollTelemetry() {
@@ -727,7 +715,7 @@ async function pollTelemetry() {
     telem = d;
     if (!connected) {
       connected = true;
-      pushLog('OK', 'LINK', 'Connected to QNX 8.0 /dev/safety_gate (OSSD 24V safety relay online)');
+      pushLog('OK', 'LINK', 'Connected to /dev/safety_gate');
     }
 
     if (!isDragging && d.pts && d.pts.length >= 3) {
@@ -742,29 +730,30 @@ async function pollTelemetry() {
       isProx ? 'WARN_SLS' : 'SAFE_RUN'
     );
     document.getElementById('stateText').innerText =
-      d.state === 2 ? ('FAULT — RELAY CUTOFF (' + (FAULT_NAMES[d.fault_reason] || 'unknown') + ')') :
-      d.state === 1 ? (d.latched ? 'INTRUSION_HALT — LATCHED E-STOP' : 'INTRUSION_HALT — E-STOP') :
-      isProx ? 'PROXIMITY — SLS THROTTLED' : 'SAFE_RUN — CURTAIN CLEAR';
+      d.state === 2 ? ('Fault \u00b7 outputs off (' + (FAULT_NAMES[d.fault_reason] || 'unknown') + ')') :
+      d.state === 1 ? (d.latched ? 'Stopped \u00b7 intrusion, latched' : 'Stopped \u00b7 intrusion') :
+      isProx ? 'Warning \u00b7 reduced speed' : 'Running \u00b7 curtain clear';
 
     const voltStr = (d.ossd_mv / 1000).toFixed(1) + ' V DC';
+    document.getElementById('hbText').innerText = (d.heartbeat_age_ms > 60000) ? '\u2014' : d.heartbeat_age_ms + ' ms';
     const mOssd = document.getElementById('mOssd');
     mOssd.innerText = voltStr;
     mOssd.style.color = d.ossd_mv > 0 ? 'var(--ok)' : 'var(--danger)';
-    document.getElementById('mBrake').innerText = d.ossd_mv > 0 ? 'Mechanical Brake: RELEASED' : 'Mechanical Brake: ENGAGED (LOCKED)';
+    document.getElementById('mBrake').innerText = d.ossd_mv > 0 ? 'Brake released' : 'Brake engaged, locked';
 
-    document.getElementById('mLatency').innerText = d.latency_us + ' us';
-    document.getElementById('mTripLat').innerText = d.last_trip_us > 0 ? `Last E-Stop trip: ${d.last_trip_us} us` : 'Last E-Stop trip: none';
+    document.getElementById('mLatency').innerText = d.latency_us + ' \u00b5s';
+    document.getElementById('mTripLat').innerText = d.last_trip_us > 0 ? `Last trip: ${d.last_trip_us} \u00b5s` : 'Last trip: none';
     document.getElementById('mDist').innerText = d.dist_px >= 900 ? 'Clear' : d.dist_px.toFixed(1) + ' px';
     document.getElementById('mFrame').innerText = '#' + d.frame_id;
-    document.getElementById('mTrips').innerText = 'Safety trips: ' + d.trip_count + (d.cam_age_ms > 500 ? ' | CAMERA STALLED ' + d.cam_age_ms + ' ms' : '');
+    document.getElementById('mTrips').innerText = 'Trips: ' + d.trip_count + (d.cam_age_ms > 500 ? ' \u00b7 camera stalled ' + d.cam_age_ms + ' ms' : '');
 
-    document.getElementById('rOssd').innerText = d.ossd_mv > 0 ? '24.0V / 24.0V' : '0.0V / 0.0V';
+    document.getElementById('rOssd').innerText = d.ossd_mv > 0 ? '24.0 V / 24.0 V' : '0.0 V / 0.0 V';
     document.getElementById('rOssd').style.color = d.ossd_mv > 0 ? 'var(--ok)' : 'var(--danger)';
-    document.getElementById('rRpm').innerText = d.ossd_mv === 0 ? '0 SPM (HALT)' : (isProx ? '30 SPM (SLS)' : '120 SPM');
+    document.getElementById('rRpm').innerText = d.ossd_mv === 0 ? '0 SPM \u00b7 halted' : (isProx ? '30 SPM \u00b7 reduced' : '120 SPM');
     document.getElementById('rRpm').style.color = d.ossd_mv === 0 ? 'var(--danger)' : (isProx ? 'var(--warn)' : 'var(--ok)');
-    document.getElementById('rLatch').innerText = d.latch_enabled ? (d.latched ? (d.reset_ready ? 'TRIPPED — RESET READY' : 'TRIPPED — ' + (RESET_REASON[d.last_reset_result] || 'wait') + ' (' + d.clear_streak + ' clear)') : 'ARMED (ON)') : 'AUTO-RESET (TEST BUILD)';
-    document.getElementById('latchBtn').innerText = 'Latch Mode: ' + (d.latch_enabled ? 'ON' : 'OFF');
-    document.getElementById('pressMode').innerText = d.ossd_mv === 0 ? 'BRAKE LOCKED' : (isProx ? 'SLS 25% SPEED' : 'NOMINAL 100%');
+    document.getElementById('rLatch').innerText = d.latch_enabled ? (d.latched ? (d.reset_ready ? 'Tripped \u00b7 reset ready' : 'Tripped \u00b7 ' + (d.last_reset_result ? (RESET_REASON[d.last_reset_result] || 'waiting') : 'waiting') + ' (' + d.clear_streak + ' clear)') : 'Armed') : 'Auto-reset (test build)';
+    document.getElementById('latchBtn').innerText = 'Latch: ' + (d.latch_enabled ? 'on' : 'off');
+    document.getElementById('pressMode').innerText = d.ossd_mv === 0 ? 'Brake locked' : (isProx ? 'Reduced speed 25%' : 'Nominal 100%');
 
     const severity = (d.state === 2 || d.state === 1) ? 'DANGER' : (isProx ? 'WARN' : 'OK');
     const nowMs = Date.now();
@@ -774,14 +763,14 @@ async function pollTelemetry() {
       lastHeartbeatMs = nowMs;
 
       if (d.state === 2) {
-        pushLog('DANGER', 'FAULT', `${FAULT_NAMES[d.fault_reason] || 'fault'} -> /dev/safety_gate OSSD 0V & press brake locked`);
+        pushLog('DANGER', 'FAULT', `${FAULT_NAMES[d.fault_reason] || 'fault'} -> output 0 V, brake locked`);
       } else if (d.state === 1) {
-        pushLog('DANGER', 'E-STOP', `INTRUSION at Frame #${d.frame_id} | Clearance: 0.0 px | IPC: ${d.latency_us} us -> OSSD 0V CUTOFF`);
+        pushLog('DANGER', 'E-STOP', `Intrusion at frame #${d.frame_id} \u00b7 clearance 0.0 px \u00b7 latency ${d.latency_us} \u00b5s -> output 0 V`);
       } else if (isProx) {
-        pushLog('WARN', 'SLS-WARN', `Proximity breach (${d.dist_px.toFixed(1)} px) -> Press throttled to 25% speed`);
+        pushLog('WARN', 'SLS-WARN', `Operator ${d.dist_px.toFixed(1)} px from the zone -> press reduced to 25% speed`);
       } else {
         const clr = d.dist_px >= 900 ? 'zone clear' : `clearance ${d.dist_px.toFixed(1)} px`;
-        pushLog('OK', 'OK', `Curtain clear (${clr}) | OSSD 24.0V DC | Press 120 SPM | IPC ${d.latency_us} us`);
+        pushLog('OK', 'OK', `Curtain clear (${clr}) \u00b7 output 24.0 V \u00b7 press 120 SPM \u00b7 latency ${d.latency_us} \u00b5s`);
       }
     }
   } catch (e) { onTelemetryMiss(); }
@@ -804,7 +793,7 @@ async function pollFrame() {
 function renderLoop() {
   const W = camCanvas.width, H = camCanvas.height;
   ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = '#09090b';
+  ctx.fillStyle = '#0f0f10';
   ctx.fillRect(0, 0, W, H);
 
   if (latestFrameImg) {
@@ -814,8 +803,8 @@ function renderLoop() {
 
   const st = telem ? telem.state : 2;
   const isProx = (telem && st === 0 && telem.bbox[2] > 0 && telem.dist_px <= WARN_CLEARANCE_PX);
-  const zoneColor = (st === 1 || st === 2) ? '#ef4444' : (isProx ? '#f59e0b' : '#10b981');
-  const zoneFill  = (st === 1 || st === 2) ? 'rgba(239, 68, 68, 0.22)' : (isProx ? 'rgba(245, 158, 11, 0.14)' : 'rgba(16, 185, 129, 0.08)');
+  const zoneColor = (st === 1 || st === 2) ? '#e5484d' : (isProx ? '#e5a437' : '#4cc38a');
+  const zoneFill  = (st === 1 || st === 2) ? 'rgba(229, 72, 77, 0.20)' : (isProx ? 'rgba(229, 164, 55, 0.14)' : 'rgba(76, 195, 138, 0.09)');
 
   if (polyPts.length >= 3) {
     ctx.save();
@@ -829,18 +818,6 @@ function renderLoop() {
     ctx.fillStyle = zoneFill;
     ctx.fill();
 
-    ctx.save();
-    ctx.clip();
-    scanPhase = (scanPhase + (st === 0 ? 2.5 : 0)) % 28;
-    ctx.strokeStyle = (st === 0) ? 'rgba(16, 185, 129, 0.22)' : 'rgba(239, 68, 68, 0.25)';
-    ctx.lineWidth = 1;
-    for (let y = scanPhase; y < H; y += 28) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(W, y);
-      ctx.stroke();
-    }
-    ctx.restore();
 
     ctx.strokeStyle = zoneColor;
     ctx.lineWidth = 1.5;
@@ -850,7 +827,7 @@ function renderLoop() {
       const px = pt.x * W, py = pt.y * H;
       ctx.beginPath();
       ctx.arc(px, py, (idx === hoverIdx || idx === dragIdx) ? 6.5 : 4.5, 0, Math.PI * 2);
-      ctx.fillStyle = '#09090b';
+      ctx.fillStyle = '#0f0f10';
       ctx.fill();
       ctx.lineWidth = 1.5;
       ctx.strokeStyle = zoneColor;
@@ -863,16 +840,19 @@ function renderLoop() {
     const sx = W / telem.frame_w, sy = H / telem.frame_h;
     const bx = telem.bbox[0] * sx, by = telem.bbox[1] * sy;
     const bw = telem.bbox[2] * sx, bh = telem.bbox[3] * sy;
-    const boxColor = (st === 1) ? '#ef4444' : (isProx ? '#f59e0b' : '#38bdf8');
+    const boxColor = (st === 1) ? '#e5484d' : (isProx ? '#e5a437' : '#5bb5e8');
 
     ctx.strokeStyle = boxColor;
     ctx.lineWidth = 1.5;
     ctx.strokeRect(bx, by, bw, bh);
 
+    ctx.font = '500 12px "Cascadia Mono", ui-monospace, monospace';
+    const lbl = st === 1 ? 'Intrusion \u00b7 0.0 px' : `Tracked \u00b7 ${telem.dist_px.toFixed(1)} px`;
+    const lw = ctx.measureText(lbl).width + 12, ly = Math.max(20, by - 6);
+    ctx.fillStyle = 'rgba(15, 15, 16, 0.82)';
+    ctx.fillRect(bx, ly - 15, lw, 20);
     ctx.fillStyle = boxColor;
-    ctx.font = '600 12px ui-monospace, monospace';
-    const lbl = st === 1 ? 'INTRUSION [0.0 px]' : `TRACKED [${telem.dist_px.toFixed(1)} px]`;
-    ctx.fillText(lbl, bx, Math.max(16, by - 6));
+    ctx.fillText(lbl, bx + 6, ly);
   }
 
   drawServoPressTwin(st, isProx);
@@ -882,7 +862,7 @@ function renderLoop() {
 function drawServoPressTwin(st, isProx) {
   const W = pressCanvas.width, H = pressCanvas.height;
   pctx.clearRect(0, 0, W, H);
-  pctx.fillStyle = '#070709';
+  pctx.fillStyle = '#0f0f10';
   pctx.fillRect(0, 0, W, H);
 
   const running = (telem && telem.ossd_mv > 0);
@@ -891,20 +871,20 @@ function drawServoPressTwin(st, isProx) {
   }
   const stroke = (Math.sin(pressPhase) + 1) * 0.5;
   const ramY = 36 + stroke * 68;
-  const accent = !running ? '#ef4444' : (isProx ? '#f59e0b' : '#10b981');
+  const accent = !running ? '#e5484d' : (isProx ? '#e5a437' : '#4cc38a');
 
   pctx.fillStyle = accent;
   pctx.fillRect(0, 0, W, 3);
 
-  pctx.strokeStyle = '#3f3f46';
+  pctx.strokeStyle = '#3a3a3d';
   pctx.lineWidth = 1.5;
   pctx.strokeRect(120, 18, 240, 18);
   pctx.strokeRect(120, 152, 240, 22);
-  pctx.strokeStyle = '#27272a';
+  pctx.strokeStyle = '#2c2c2f';
   pctx.strokeRect(136, 36, 12, 116);
   pctx.strokeRect(332, 36, 12, 116);
 
-  pctx.fillStyle = !running ? 'rgba(239,68,68,0.22)' : (isProx ? 'rgba(245,158,11,0.18)' : 'rgba(16,185,129,0.18)');
+  pctx.fillStyle = !running ? 'rgba(229,72,77,0.20)' : (isProx ? 'rgba(229,164,55,0.16)' : 'rgba(76,195,138,0.16)');
   pctx.strokeStyle = accent;
   pctx.lineWidth = 1.5;
   pctx.fillRect(160, ramY, 160, 26);
@@ -916,14 +896,14 @@ function drawServoPressTwin(st, isProx) {
   pctx.stroke();
 
   const partX = 160 + ((pressPhase * 28) % 140);
-  pctx.fillStyle = '#52525b';
+  pctx.fillStyle = '#4a4a4e';
   pctx.fillRect(partX, 142, 24, 10);
 
   pctx.fillStyle = accent;
   pctx.fillRect(102, 42, 5, 104);
   pctx.fillRect(373, 42, 5, 104);
 
-  pctx.strokeStyle = !running ? 'rgba(239,68,68,0.55)' : (isProx ? 'rgba(245,158,11,0.45)' : 'rgba(16,185,129,0.45)');
+  pctx.strokeStyle = !running ? 'rgba(229,72,77,0.45)' : (isProx ? 'rgba(229,164,55,0.40)' : 'rgba(76,195,138,0.35)');
   pctx.lineWidth = 1;
   for (let y = 48; y <= 140; y += 15) {
     pctx.beginPath();
@@ -933,11 +913,11 @@ function drawServoPressTwin(st, isProx) {
   }
 
   pctx.fillStyle = accent;
-  pctx.font = '600 11px ui-monospace, monospace';
+  pctx.font = '500 12px "Cascadia Mono", ui-monospace, monospace';
   const statusMsg = !running
-    ? (st === 2 ? 'E-STOP: WATCHDOG CUTOFF (BRAKE LOCKED)' : 'E-STOP: LIGHT CURTAIN TRIPPED (0V)')
-    : (isProx ? 'SLS MODE: REDUCED SPEED (25%)' : 'RUN: OSSD 24V ARMED — CURTAIN CLEAR');
-  pctx.fillText(statusMsg, 14, 22);
+    ? (st === 2 ? 'Stopped \u00b7 watchdog cutoff, brake locked' : 'Stopped \u00b7 curtain tripped (0 V)')
+    : (isProx ? 'Reduced speed (25%)' : 'Running \u00b7 curtain clear');
+  pctx.fillText(statusMsg, 14, H - 10);
 }
 
 async function telemetryLoop() {
@@ -956,10 +936,10 @@ async function frameLoop() {
 fetch('/api/mode').then(r => r.json()).then(m => {
   if (!m.read_only) return;
   READ_ONLY = true;
-  document.querySelectorAll('button').forEach(b => { b.disabled = true; b.style.opacity = '0.45'; b.style.cursor = 'not-allowed'; });
+  document.querySelectorAll('button').forEach(b => { b.disabled = true; });
   const tag = document.createElement('div');
-  tag.textContent = 'VIEW ONLY';
-  tag.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:50;padding:6px 12px;border-radius:6px;background:#1f2937;color:#e5e7eb;font:600 12px monospace;letter-spacing:.08em;border:1px solid #374151';
+  tag.className = 'view-only';
+  tag.textContent = 'View only';
   document.body.appendChild(tag);
 }).catch(() => {});
 telemetryLoop();
@@ -976,12 +956,12 @@ async function startSimFeed() {
     try {
       const res = await fetch('/api/reset', { method: 'POST' });
       const out = await res.json();
-      if (out.accepted) { await pollTelemetry(); pushLog('OK', 'DEVCTL', 'DCMD_SAFETY_RESET accepted -> OSSD 24.0V DC (SAFE_RUN)'); return; }
+      if (out.accepted) { await pollTelemetry(); pushLog('OK', 'DEVCTL', 'Reset accepted -> output 24.0 V, running'); return; }
       reason = out.reason || out.error || '';
       if (res.status === 403) break;
     } catch (e) { reason = 'no response'; }
   }
-  pushLog('DANGER', 'DEVCTL', 'Reset still refused: ' + reason + ' -> OSSD stays 0V (press Reset when the zone is clear)');
+  pushLog('DANGER', 'DEVCTL', 'Reset still refused: ' + reason + ' -> output stays 0 V (press Reset when the zone is clear)');
 }
 
 async function loadSampleRealVideo() {

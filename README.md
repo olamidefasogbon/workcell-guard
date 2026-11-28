@@ -20,7 +20,7 @@ A deterministic real-time safety controller built on **QNX Neutrino RTOS 8.0** (
 
 ### Build & deploy (one command)
 ```bash
-./deploy.sh              # demo build: enables the "Inject Vision Crash" button and latch-off for testing
+./deploy.sh              # demo build: enables the "Inject vision crash" button and latch-off for testing
 ./deploy.sh production   # production build: no test hooks, latch cannot be disabled
 ```
 `deploy.sh` compiles all five binaries with `qcc`, copies them and `workcell.conf` to the target, and starts them in the
@@ -39,12 +39,12 @@ A judge cannot reach `localhost`; give them a `--read-only` tunnel link and a re
 
 ### Demo run (about 3 minutes)
 1. Start the stack (`./deploy.sh`), start the dashboard. The gate boots **stopped (0 V)**.
-2. **Start Simulation.** Status shows *learning background*; once the zone has been clear for ~1 s the reset is accepted -> 24 V.
+2. **Start simulation.** Status shows *learning background*; once the zone has been clear for ~1 s the reset is accepted -> 24 V.
 3. The operator approaches: proximity warning, then **halt (0 V) before contact**.
 4. **Reset while the operator is still in the zone:** refused, with the reason in the event log.
 5. The operator leaves; the machine stays latched until you press Reset, which is then accepted first time.
 6. Load a real video: the machine **stops while the new background is learned**; press Reset when ready.
-7. **Inject Vision Crash:** 0 V within ~150 ms, the supervisor respawns vision, output stays off until Reset.
+7. **Inject vision crash:** 0 V within ~150 ms, the supervisor respawns vision, output stays off until Reset.
 
 ## Safety behaviour (what the code guarantees)
 
