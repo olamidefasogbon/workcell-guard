@@ -24,7 +24,7 @@ def check(c, m):
 GOOD_ZONE = [(0.5, 0.2), (0.92, 0.2), (0.92, 0.85), (0.5, 0.85)]
 
 class SimNode:
-    def __init__(self, hb_timeout=150, test_hooks=1, bug=None):
+    def __init__(self, hb_timeout=150, test_hooks=1, bug=None, latch=True):
         self.bug = bug or set()
         self.hb = hb_timeout
         self.test_hooks = test_hooks
@@ -38,6 +38,7 @@ class SimNode:
         self.streak = 0
         self.zone, self.zone_valid = list(GOOD_ZONE), True
         self.last_reset = 3
+        self.latch_enabled = latch
         self.forced_at = -10 ** 9
 
     # --- one millisecond of the world ---
@@ -58,7 +59,7 @@ class SimNode:
             self.streak = self.streak + 1 if baseline_ok else 0
             if self.state == 0 and not baseline_ok and self.t - self.forced_at > 1000:
                 self.state, self.reason, self.latched = 2, 8, True               # baseline lost -> stop
-            if "auto_recover" in self.bug and self.state == 2 and baseline_ok and self.streak >= 15:
+            if ("auto_recover" in self.bug or not self.latch_enabled) and self.state == 2 and baseline_ok and self.streak >= 15:
                 self.state, self.reason, self.latched = 0, 0, False              # BUG: re-energises with no reset
         if t % 5 == 0 and self.state == 0 and self.last_report is not None and t - self.last_report > self.hb:
             self.state, self.reason, self.latched = 2, 3, True                   # watchdog tick
@@ -71,7 +72,7 @@ class SimNode:
     def telemetry(self):
         hb_age = 2 ** 32 - 1 if self.last_report is None else self.t - self.last_report
         ossd = 24000 if (self.state == 0 or "stuck_output" in self.bug) else 0
-        return {"ok": True, "state": self.state, "latched": int(self.latched), "latch_enabled": 1, "ossd_mv": ossd,
+        return {"ok": True, "state": self.state, "latched": int(self.latched), "latch_enabled": int(self.latch_enabled), "ossd_mv": ossd,
                 "fault_reason": self.reason, "heartbeat_age_ms": hb_age, "test_hooks": self.test_hooks,
                 "pts": [{"x": x, "y": y} for x, y in self.zone], "last_reset_result": self.last_reset,
                 "clear_streak": self.streak}
@@ -91,6 +92,9 @@ class SimNode:
                 self.state, self.reason, self.latched, self.zone_valid = 2, 6, True, False
             else:
                 self.zone, self.zone_valid, self.streak = pts, True, 0
+        elif c.startswith("LATCH"):
+            if "latch_stuck_off" not in self.bug:
+                self.latch_enabled = c.endswith("1")
         elif c == "RESET":
             fresh = self.last_report is not None and self.t - self.last_report <= self.hb
             baseline_ok = self.t >= self.learning_until or "reset_while_learning" in self.bug
@@ -194,6 +198,12 @@ check(mon.violations > 0, "  ...and the independent monitor recorded violations 
 
 st, _ = run_matrix(SimNode(test_hooks=0))
 check(st["error"] and "production build" in st["error"] and st["report"] is None, "production build: refuses to run, says why")
+
+st, _ = run_matrix(SimNode(latch=False))
+check(st["error"] is None and st["report"] and st["report"]["passed"],
+      "latch found OFF on the node: the run switches it on first and then passes (%s)" % (st["error"] or "ok"))
+st, _ = run_matrix(SimNode(latch=False, bug={"latch_stuck_off"}))
+check(st["error"] and "latch" in st["error"] and st["report"] is None, "latch cannot be switched on: the run refuses instead of reporting a false result")
 
 # ---------------------------------------------------------------------------------------------------------------
 # 3. The invariant monitor on its own

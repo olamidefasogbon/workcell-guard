@@ -168,6 +168,19 @@ class FaultMatrix:
             if not t.get("test_hooks"):
                 raise RuntimeError("the node runs a production build: fault injection is compiled out "
                                    "(deploy the demo build with ./deploy.sh)")
+            if t.get("latch_enabled") == 0:
+                # With the latch off the gate re-energises by itself once the scene is clear: every "held off" result
+                # would be meaningless. Switch it back on and confirm before measuring anything.
+                self._set(phase="switching the restart latch back on")
+                for _ in range(10):
+                    self.io.send(b"LATCH 1")
+                    self.io.sleep(0.2)
+                    t = self.io.poll(0.5)
+                    if t and t.get("latch_enabled") != 0:
+                        break
+                else:
+                    raise RuntimeError("the restart latch is off and could not be switched on; "
+                                       "results would not be meaningful")
             rows = []
             for sc in self.scenarios:
                 self._set(current=sc["key"], phase="getting to a running state")
