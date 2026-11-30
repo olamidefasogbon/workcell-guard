@@ -1,8 +1,51 @@
-# Workcell Guard — QNX 8.0 Type-4 Virtual Optical Light Curtain
+# Workcell Guard
 
-A deterministic real-time safety controller built on **QNX Neutrino RTOS 8.0** (`x86_64`) that provides a programmable 2D polygon optical safety boundary, sub-millisecond IPC cutoff (`24V -> 0V` OSSD relay simulation), a `5 ms` kernel pulse watchdog (`150 ms` heartbeat timeout), and automatic process recovery (`250 ms` respawn with crash-loop backoff and hang detection).
+**A fail-safe virtual light curtain for QNX 8.0.** A camera watches a protected zone around a machine; if a person enters it, or if any part of the safety system itself fails, the machine's output drops to 0 V and stays off until an operator deliberately restarts it.
 
-## QNX 8.0 Architecture
+- **Stops on intrusion and on its own failure.** A vision crash, a hung process, a frozen camera, a bad zone or a swapped video source each cut the output inside a time budget.
+- **Never restarts by itself.** A latched fault needs a deliberate reset, and the gate refuses that reset until vision is alive, the background is verified and the scene has stayed clear.
+- **Proven on the device.** A built-in scoreboard injects five faults into the live QNX node and checks every one. Last run: [all five pass, 0 invariant violations](docs/verification_report.md).
+- **Teaches the pattern.** A step-by-step tutorial builds the same gate from scratch: [a resource manager with a pulse-driven watchdog](docs/codelab-failsafe-resource-manager.md).
+
+Category: Robotics & Medical (QNX Global Hackathon). Demo video: *add YouTube link here*.
+
+## Results from the QNX node
+
+| Fault injected on the live node | Output off after | Budget | Stayed off with no reset | Recovered after reset |
+| :--- | ---: | ---: | :---: | ---: |
+| Vision worker crashes | 182 ms | 350 ms | yes | 2.4 s |
+| Vision worker hangs | 161 ms | 350 ms | yes | 2.4 s |
+| Camera frames stop for 2 s | 210 ms | 350 ms | yes | 4.5 s |
+| Invalid zone polygon sent | 3 ms | 100 ms | yes | 1.3 s |
+| Video source swapped | 107 ms | 600 ms | yes | 2.2 s |
+
+Times are measured from the host, so they include a network round trip and are upper bounds on the gate's own reaction (the gate's heartbeat timeout is 150 ms). An independent monitor checked 3,247 status samples with no violations. Full report: [docs/verification_report.md](docs/verification_report.md). The run is a button on the dashboard ("Run fault matrix"), or `verify.py`.
+
+## Quick start
+
+- **OS and target:** QNX Neutrino RTOS **8.0**, `x86_64` (VM, QEMU or hardware)
+- **Toolchain:** QNX SDP 8.0, `qcc -V gcc_ntox86_64`
+- **Host dashboard:** Python 3.10+ (optional `opencv-python` for `.mp4`/`.mov` input)
+
+```bash
+./deploy.sh              # demo build: includes the fault-injection hooks the scoreboard uses
+./deploy.sh production   # production build: hooks compiled out, latch cannot be disabled
+python dashboard.py --qnx-ip <target-ip>      # then open http://localhost:8080
+```
+
+`deploy.sh` compiles the five binaries with `qcc`, copies them and `workcell.conf` to the target and starts them in order (gate, camera, supervisor and vision, telemetry bridge). Set `QNX_HOST`, `QNX_TARGET` and `QNX_IP` if your SDK or target differ; a plain `make` with `qcc` on the path builds the same binaries. The gate starts **stopped (0 V)**: wait for "learning background" to finish, then press Reset.
+
+For a view-only page that is safe to share, use `--read-only` (behind a tunnel, add `--allow-host <name>`). Never expose the control dashboard: it has no login.
+
+### Two-minute tour
+
+1. Start the stack and the dashboard, press **Start simulation**, then **Reset** once learning finishes: 24 V.
+2. The operator approaches: warning, then **halt (0 V) before contact**.
+3. Press Reset while the operator is still in the zone: **refused**, with the reason in the event log.
+4. The operator leaves; the machine stays latched until you press Reset, then it is accepted.
+5. Press **Run fault matrix** and watch five faults drop the output and recover.
+
+## Architecture
 
 | Process | Priority | QNX / POSIX Mechanism | Role |
 | :--- | :---: | :--- | :--- |
@@ -11,40 +54,6 @@ A deterministic real-time safety controller built on **QNX Neutrino RTOS 8.0** (
 | `cam_feed` (`cam_feed.c`) | `15` | `shm_open`, `mmap` (`/dev/shmem/workcell_cam`), TCP (`9877`) | `30 FPS` (`320x240`) shared-memory frame producer and video clip ingest |
 | `vision_worker` (`vision_worker.c`) | `10` | `mmap` seqlock reader, `devctl`, `write` | Computes 2D polygon intrusion/clearance and reports to `/dev/safety_gate` |
 | `telemetry_bridge` (`telemetry_bridge.c`) | `5` | `devctl` (`DCMD_SAFETY_*`), UDP (`9876`), TCP (`9878`) | Bridges `devctl` controls and live frames to the host control plane |
-
-## Target, Toolchain & Build Instructions
-
-- **OS & Target:** QNX Neutrino RTOS **8.0** (`x86_64` VM / QEMU / x86_64 target)
-- **Toolchain:** QNX SDP 8.0 (`qcc -V gcc_ntox86_64`)
-- **Host UI:** Python 3.10+ (`dashboard.py`; optional `opencv-python` for `.mp4`/`.mov` decoding)
-
-### Build & deploy (one command)
-```bash
-./deploy.sh              # demo build: enables the "Inject vision crash" button and latch-off for testing
-./deploy.sh production   # production build: no test hooks, latch cannot be disabled
-```
-`deploy.sh` compiles all five binaries with `qcc`, copies them and `workcell.conf` to the target, and starts them in the
-right order (gate -> camera -> supervisor/vision -> telemetry bridge). Set `QNX_HOST`, `QNX_TARGET` and `QNX_IP` if your
-SDK/target differ. A plain `make` (with `qcc` on the path) builds the same binaries.
-
-### Run the host dashboard
-```bash
-python dashboard.py --qnx-ip 192.168.184.3                      # full control, localhost only
-python dashboard.py --qnx-ip 192.168.184.3 --read-only          # view-only (safe to expose)
-python dashboard.py --qnx-ip 192.168.184.3 --read-only --allow-host my.tunnel.example   # behind ngrok/cloudflared/nginx
-```
-The dashboard polls the QNX node once and serves every browser from a cache, so opening it in many tabs (or through a
-slow tunnel) does not add load to the safety node. **Never expose the control dashboard publicly** - it has no login.
-A judge cannot reach `localhost`; give them a `--read-only` tunnel link and a recorded run as a backup.
-
-### Demo run (about 3 minutes)
-1. Start the stack (`./deploy.sh`), start the dashboard. The gate boots **stopped (0 V)**.
-2. **Start simulation.** Status shows *learning background*; once the zone has been clear for ~1 s the reset is accepted -> 24 V.
-3. The operator approaches: proximity warning, then **halt (0 V) before contact**.
-4. **Reset while the operator is still in the zone:** refused, with the reason in the event log.
-5. The operator leaves; the machine stays latched until you press Reset, which is then accepted first time.
-6. Load a real video: the machine **stops while the new background is learned**; press Reset when ready.
-7. **Inject vision crash:** 0 V within ~150 ms, the supervisor respawns vision, output stays off until Reset.
 
 ## Safety behaviour (what the code guarantees)
 
@@ -64,12 +73,50 @@ Reset/latch states exposed in telemetry: `fault_reason`, `reset_ready`, `last_re
 ## Verification
 
 ```bash
-make test           # host-side: gate core, vision core, config loader, dashboard, end-to-end demo scenario
+make test           # host-side: gate core, vision core, config loader, dashboard, verification harness, end-to-end scenario
 make check-syntax   # compile-checks the QNX sources against stub QNX headers (not a substitute for a qcc build)
 ```
 
 `make test` runs the scripted scenario *learn -> reset -> safe run -> warning -> halt -> refused reset while the operator is present ->
 clean reset -> real-video swap (stops, relearns) -> vision crash/respawn -> reset -> invalid polygon* against the real gate and vision logic.
+
+### Fault verification scoreboard (on the device)
+
+The dashboard's **Fault verification** panel (or `verify.py`) injects five faults into the live QNX node and checks each one against the same three rules: the output drops inside a time budget, stays off with no operator action, and returns only after a deliberate reset.
+
+| Fault | How it is injected | Budget |
+| :--- | :--- | :---: |
+| Vision worker crashes | `slay vision_worker` | 350 ms |
+| Vision worker hangs | `SIGSTOP` | 350 ms |
+| Camera frames stop for 2 s | `SIGSTOP` on `cam_feed` | 350 ms |
+| Invalid zone polygon | self-crossing `ZONE` command | 100 ms |
+| Video source swapped | new stream, scene unverified; a reset must be refused | 600 ms |
+
+An independent monitor watches every telemetry packet during normal use as well: output is only 0 V or 24 V, state and output agree, no fault reason while on, never on while latched, never on with a stale heartbeat. The run needs a build with test hooks (`./deploy.sh`, not `production`). Times are observed from the host, so they are upper bounds: the heartbeat-path budgets are the gate's 150 ms timeout plus 200 ms for the command path, polling and VM jitter. The harness itself is tested against a simulated node, including deliberately broken ones, in `tests/test_verify.py` (`make test`). The last report is saved as `verification_report.md`.
+
+## Tutorial
+
+[Build a fail-safe device on QNX 8.0: a resource manager with a pulse-driven watchdog](docs/codelab-failsafe-resource-manager.md) walks through the gate step by step, from `resmgr_attach` to a supervised, prioritised process set.
+
+## QNX features used
+
+| QNX feature | Where |
+| :--- | :--- |
+| Resource manager (`resmgr_attach`, `iofunc_*`, `io_devctl`) | `safety_gate.c`: `/dev/safety_gate` |
+| Timer pulses (`timer_create`, `SIGEV_PULSE_INIT`) | `safety_gate.c`: 5 ms watchdog tick |
+| `SCHED_FIFO` priority ladder, refused unless correct | `config_loader.h`, `safety_gate.c`, `supervisor.c` |
+| POSIX shared memory with a seqlock | `cam_feed.c`, `vision_worker.c` |
+| Process supervision (`fork`, `execv`, `waitpid`) with hang detection and backoff | `supervisor.c` |
+| `devctl` control interface, owner-only device mode | `telemetry_bridge.c`, `safety_gate.c` |
+
+## Built for the QNX Global Hackathon
+
+Workcell Guard is the stopping logic a camera-guarded machine needs, and it shows that it fails safe on the device. The repository's first commit is November 24, 2026, inside the Submission Period (November 2 to December 15, 2026). What was built in that time:
+
+- **Fail-safe control plane:** startup interlock, latched faults, a reset that is refused unless the scene is verified, strict configuration and a fail-closed control ACL.
+- **Vision rebuilt for real video:** teach-in background learning, hand-tip tracking and ghost healing, covered by 15,000+ host-side checks.
+- **Fault verification scoreboard:** five injected faults, an independent invariant monitor, a saved report, and tests that prove the harness fails broken gates.
+- **Dashboard** redesigned for operators, and a **QNX tutorial**.
 
 ## Known limits (be upfront about these in a review)
 

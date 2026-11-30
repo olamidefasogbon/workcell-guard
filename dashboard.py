@@ -14,6 +14,11 @@ import zlib
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
+import verify
+
+REPORT_JSON = Path(__file__).resolve().parent / "verification_report.json"
+REPORT_MD = Path(__file__).resolve().parent / "verification_report.md"
+
 # v2 telemetry: original fields + fault/reset/heartbeat/camera fields (must match telemetry_bridge.c)
 PKT_FMT = "<IiiiIIIQQfHHHHHH I 8f 8f i i i I I I I I i"
 PKT_SIZE = struct.calcsize(PKT_FMT)
@@ -161,6 +166,23 @@ HTML_PAGE = """<!DOCTYPE html>
   .panel-title { font-size: 14px; font-weight: 500; }
   .panel-meta { font-family: var(--mono); font-size: 12px; color: var(--text-3); }
   .panel-body { padding: 20px; }
+  .vf-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding: 14px 20px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--text-2); }
+  .vf-line b { font-weight: 500; color: var(--text); font-variant-numeric: tabular-nums; }
+  .vf-line .bad { color: var(--danger); }
+  .vf-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .vf-table th { text-align: left; font-weight: 400; color: var(--text-3); padding: 10px 20px; border-bottom: 1px solid var(--line); }
+  .vf-table td { padding: 12px 20px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; vertical-align: top; }
+  .vf-table tr:last-child td { border-bottom: none; }
+  .vf-table .num { text-align: right; font-family: var(--mono); }
+  .vf-table .sub { display: block; color: var(--text-3); font-size: 12px; margin-top: 2px; }
+  .vf-res { font-family: var(--mono); font-size: 12px; }
+  .vf-res.pass { color: var(--ok); }
+  .vf-res.fail { color: var(--danger); }
+  .vf-res.run { color: var(--warn); }
+  .vf-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 20px; border-top: 1px solid var(--line); font-size: 12px; color: var(--text-3); }
+  .vf-foot a { color: var(--text-2); }
+  .vf-empty { padding: 24px 20px; color: var(--text-3); font-size: 13px; }
+  @media (max-width: 720px) { .vf-table th:nth-child(n+3), .vf-table td:nth-child(n+3) { display: none; } }
 
   .viewport-wrap {
     position: relative; background: var(--deep); border: 1px solid var(--line); border-radius: 8px;
@@ -395,6 +417,22 @@ HTML_PAGE = """<!DOCTYPE html>
       </div>
     </div>
     <div class="console-box" id="consoleBox"></div>
+  </section>
+
+  <section class="panel" id="verifyPanel">
+    <div class="panel-header">
+      <div style="display:flex; align-items:baseline; gap:12px;">
+        <span class="panel-title">Fault verification</span>
+        <span class="panel-meta" id="vfMeta">Not run</span>
+      </div>
+      <button id="vfRun" class="primary" style="flex:none" onclick="runFaultMatrix()">Run fault matrix</button>
+    </div>
+    <div class="vf-line" id="vfMonitor">Invariant monitor waiting for telemetry</div>
+    <div id="vfBody"><div class="vf-empty">Injects five faults into the live node and checks that the output drops inside a time budget, stays off with no reset, and only returns after a deliberate reset. Needs a build with test hooks.</div></div>
+    <div class="vf-foot" id="vfFoot" hidden>
+      <span id="vfNote">Times are measured from this host, so they are upper bounds.</span>
+      <a href="/api/verify/report.md" download>Download report (.md)</a>
+    </div>
   </section>
 
   <section>
@@ -713,6 +751,7 @@ async function pollTelemetry() {
     if (!d.ok) { onTelemetryMiss(); return; }
     lastGoodTelemetryMs = Date.now();
     telem = d;
+    renderInvariant(d.inv);
     if (!connected) {
       connected = true;
       pushLog('OK', 'LINK', 'Connected to /dev/safety_gate');
@@ -944,6 +983,78 @@ fetch('/api/mode').then(r => r.json()).then(m => {
 }).catch(() => {});
 telemetryLoop();
 frameLoop();
+
+// ---- Fault verification panel -------------------------------------------------------------------------------
+let vfLastViol = 0, vfRunning = false;
+const esc = v => String(v).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const vfMs = v => (v === null || v === undefined) ? '\u2013' : v + ' ms';
+
+function renderInvariant(inv) {
+  const el = document.getElementById('vfMonitor');
+  if (!inv) return;
+  const bad = inv.violations > 0;
+  el.innerHTML = '<span>Independent invariant monitor</span>' +
+    '<span><b>' + inv.samples.toLocaleString() + '</b> samples</span>' +
+    '<span class="' + (bad ? 'bad' : '') + '"><b>' + inv.violations + '</b> violations</span>' +
+    (bad && inv.last ? '<span class="bad">' + esc(inv.last.code) + ' ' + esc(inv.last.msg || '') + '</span>' : '');
+  if (inv.violations > vfLastViol) {
+    pushLog('DANGER', 'MONITOR', 'Invariant violated: ' + esc(inv.last ? (inv.last.code + ' ' + (inv.last.msg || '')) : ''));
+  }
+  vfLastViol = inv.violations;
+}
+
+function renderVerify(s) {
+  const body = document.getElementById('vfBody'), meta = document.getElementById('vfMeta');
+  const run = document.getElementById('vfRun');
+  vfRunning = !!s.running;
+  run.disabled = READ_ONLY || vfRunning;
+  run.textContent = vfRunning ? 'Running' : 'Run fault matrix';
+  if (s.error && !s.running) {
+    meta.textContent = 'Could not run';
+    body.innerHTML = '<div class="vf-empty">' + esc(s.error) + '</div>';
+    document.getElementById('vfFoot').hidden = true;
+    return;
+  }
+  if (!s.rows.length && !s.running) return;
+  const rep = s.report;
+  meta.textContent = s.running ? (s.phase || 'Running') : (rep ? (rep.passed ? 'All faults handled' : 'Failed') + ' \u00b7 ' + (rep.generated_utc || '') : '');
+  let h = '<table class="vf-table"><thead><tr><th>Fault</th><th>Result</th><th class="num">Off in</th><th class="num">Budget</th><th>Held off</th><th class="num">Recovered</th></tr></thead><tbody>';
+  s.rows.forEach(r => {
+    const cls = r.passed ? 'pass' : 'fail';
+    h += '<tr><td>' + esc(r.title) + '<span class="sub">' + esc(r.how) + (r.passed ? '' : ' \u00b7 ' + esc((r.notes || []).join('; '))) + '</span></td>' +
+      '<td><span class="vf-res ' + cls + '">' + (r.passed ? 'Pass' : 'Fail') + '</span></td>' +
+      '<td class="num">' + vfMs(r.off_ms) + '</td><td class="num">' + r.budget_ms + ' ms</td>' +
+      '<td>' + (r.held_off === null ? '\u2013' : (r.held_off ? 'Yes' : 'No')) + '</td>' +
+      '<td class="num">' + vfMs(r.recover_ms) + '</td></tr>';
+  });
+  if (s.running && s.current) {
+    h += '<tr><td>' + esc(s.current) + '<span class="sub">' + esc(s.phase || '') + '</span></td><td><span class="vf-res run">Running</span></td><td></td><td></td><td></td><td></td></tr>';
+  }
+  body.innerHTML = h + '</tbody></table>';
+  document.getElementById('vfFoot').hidden = !rep;
+}
+
+async function pollVerify() {
+  try {
+    const r = await fetch('/api/verify/status');
+    renderVerify(await r.json());
+  } catch (e) { /* node or dashboard briefly away */ }
+  setTimeout(pollVerify, vfRunning ? 800 : 2000);
+}
+
+async function runFaultMatrix() {
+  if (READ_ONLY || vfRunning) return;
+  vfRunning = true;
+  document.getElementById('vfRun').disabled = true;
+  pushLog('WARN', 'VERIFY', 'Fault matrix started: the output will drop several times');
+  try {
+    const r = await fetch('/api/verify/start', { method: 'POST' });
+    const d = await r.json();
+    if (!d.ok) pushLog('WARN', 'VERIFY', esc(d.message || d.error || 'Could not start'));
+  } catch (e) { pushLog('WARN', 'VERIFY', 'Could not reach the dashboard'); }
+}
+
+pollVerify();
 requestAnimationFrame(renderLoop);
 
 async function startSimFeed() {
@@ -1028,6 +1139,49 @@ class FrameClient:
         return b"".join(chunks)
 
 
+class QnxIO:
+    """What the verification run needs from the node: poll it, send it commands, swap its video source."""
+    clock = staticmethod(time.monotonic)
+    sleep = staticmethod(time.sleep)
+
+    def __init__(self, ip, telemetry_port, ingest_port):
+        self.ip, self.telemetry_port, self.ingest_port = ip, telemetry_port, ingest_port
+
+    def poll(self, timeout=0.25):
+        return poll_telemetry(self.ip, self.telemetry_port, timeout)
+
+    def send(self, data):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.sendto(data, (self.ip, self.telemetry_port))
+
+    def reset(self):
+        self.send(b"RESET")
+
+    def use_synthetic(self):
+        push_frames_to_qnx(self.ip, self.ingest_port, 320, 240, 0, b"")
+
+    def use_clip(self):
+        # Eight identical empty-scene frames. A real clip (n > 0) always bumps the stream epoch.
+        w, h, n = 320, 240, 8
+        frame = bytes(150 + (y * 40) // h for y in range(h) for _ in range(w))
+        push_frames_to_qnx(self.ip, self.ingest_port, w, h, n, frame * n)
+
+
+def save_report(report):
+    try:
+        REPORT_JSON.write_text(json.dumps(report, indent=2), encoding="utf-8")
+        REPORT_MD.write_text(verify.report_markdown(report), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def load_report():
+    try:
+        return json.loads(REPORT_JSON.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
 class LiveCache:
     """Polls the QNX node ONCE (one status stream, one frame stream) and serves every browser from memory.
 
@@ -1047,6 +1201,7 @@ class LiveCache:
         self.frame, self.frame_t = None, 0.0
         self.last_viewer = time.monotonic()
         self.telemetry_polls = 0
+        self.monitor = verify.InvariantMonitor()      # independent observer: sees every status packet we receive
         self._started = False
 
     def touch(self):
@@ -1068,6 +1223,7 @@ class LiveCache:
             t = poll_telemetry(self.qnx_ip, self.telemetry_port)
             self.telemetry_polls += 1
             if t:
+                self.monitor.observe(t)
                 with self.lock:
                     self.telemetry, self.telemetry_t = t, time.monotonic()
             period = self.TELEMETRY_IDLE_PERIOD_S if self._idle() else self.TELEMETRY_PERIOD_S
@@ -1097,7 +1253,7 @@ class LiveCache:
             t, age = self.telemetry, time.monotonic() - self.telemetry_t
         if not t or age > self.TELEMETRY_MAX_AGE_S:
             return None
-        return dict(t, server_age_ms=int(age * 1000))
+        return dict(t, server_age_ms=int(age * 1000), inv=self.monitor.summary())
 
     def get_frame(self, since=None):
         with self.lock:
@@ -1192,10 +1348,27 @@ class Handler(BaseHTTPRequestHandler):
             self._json(t if t else {"ok": False, "error": "no telemetry from QNX node"})
         elif self.path == "/api/mode":
             self._json({"read_only": bool(self.read_only)})
+        elif self.path == "/api/verify/status":
+            v = self.verifier
+            s = v.status() if v else {"running": False, "phase": "", "current": None, "rows": [], "error": None, "report": None}
+            if self.read_only or not s["report"]:
+                saved = load_report()          # a view-only page shows the last run saved by the control page
+                if saved and not s["running"]:
+                    s = dict(s, report=saved, rows=saved["rows"], phase="done")
+            self._json(s)
+        elif self.path == "/api/verify/report.md":
+            body = verify.report_markdown((self.verifier.status()["report"] if self.verifier else None) or load_report()).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/markdown; charset=utf-8")
+            self.send_header("Content-Disposition", 'attachment; filename="verification_report.md"')
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
         else:
             self.send_response(404)
             self.end_headers()
 
+    verifier = None
     web_port = 8080
     allowed_hosts = {"localhost", "127.0.0.1"}   # hostnames only (a tunnel changes the port); add more with --allow-host
     read_only = False
@@ -1240,6 +1413,19 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         raw = self.rfile.read(length) if length else b""
+
+        if self.path == "/api/verify/start":
+            if not self.verifier:
+                self._json({"ok": False, "message": "verification is not available"}, status=503)
+            else:
+                ok, msg = self.verifier.start()
+                self._json({"ok": ok, "message": msg}, status=200 if ok else 409)
+            return
+        if self.verifier and self.verifier.is_running():
+            # The matrix owns the node while it runs: manual commands would corrupt the measurements.
+            self._json({"ok": False, "accepted": False, "error": "a verification run is in progress",
+                        "reason": "a verification run is in progress"}, status=409)
+            return
 
         if self.path == "/api/upload-video":
             fname = unquote(self.headers.get("X-Filename", "upload.mp4"))
@@ -1339,6 +1525,8 @@ if __name__ == "__main__":
     Handler.frame_client = FrameClient(args.qnx_ip, args.frame_port)
     Handler.cache = LiveCache(args.qnx_ip, args.qnx_port, Handler.frame_client)
     Handler.cache.start()
+    Handler.verifier = verify.FaultMatrix(QnxIO(args.qnx_ip, args.qnx_port, args.ingest_port), Handler.cache.monitor, on_done=save_report)
+    Handler.verifier.preload(load_report())
     mode = "VIEW-ONLY" if args.read_only else "control"
     print(f"Workcell Guard Control Plane ({mode}) live at http://localhost:{args.web_port} (QNX {args.qnx_ip})")
     ThreadingHTTPServer((args.bind, args.web_port), Handler).serve_forever()
