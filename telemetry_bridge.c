@@ -177,6 +177,32 @@ static int gate_devctl(int *fd, const char *path, int dcmd, void *data, size_t n
     return rc;
 }
 
+#ifdef WORKCELL_TEST_HOOKS
+// slay takes a signal by name or by number depending on the SDP release, so try both. A failure is not fatal:
+// verify.py then reports "fault not observed" instead of a false pass.
+static void chaos_sig_cmd(char *out, size_t n, const char *proc, int sig, const char *name) {
+    snprintf(out, n, "(slay -s %s %s || slay -s SIG%s %s || slay -s %d %s)", name, proc, name, proc, sig, proc);
+}
+
+static void chaos_signal(const char *proc, int sig, const char *name) {
+    char one[160], cmd[200];
+    chaos_sig_cmd(one, sizeof(one), proc, sig, name);
+    snprintf(cmd, sizeof(cmd), "%s >/dev/null 2>&1", one);
+    int rc = system(cmd);
+    (void)rc;
+}
+
+// Stop cam_feed, then let it run again after 2 s (in the background, so the bridge keeps answering).
+static void chaos_camera_stall(void) {
+    char stop[160], cont[160], cmd[420];
+    chaos_sig_cmd(stop, sizeof(stop), "cam_feed", SIGSTOP, "STOP");
+    chaos_sig_cmd(cont, sizeof(cont), "cam_feed", SIGCONT, "CONT");
+    snprintf(cmd, sizeof(cmd), "( %s; sleep 2; %s ) >/dev/null 2>&1 &", stop, cont);
+    int rc = system(cmd);
+    (void)rc;
+}
+#endif
+
 int main(int argc, char **argv) {
     const char *cfg_path = "workcell.conf";
     int opt;
@@ -270,9 +296,20 @@ int main(int argc, char **argv) {
                 }
 #ifdef WORKCELL_TEST_HOOKS
             } else if (strcmp(cmd, "CHAOS") == 0) {
-                // Fault injection for the watchdog/supervisor demo. Compiled out of production builds.
-                int rc = system("slay vision_worker >/dev/null 2>&1");
-                (void)rc;
+                // Fault injection for the watchdog/supervisor demo and the verification matrix (verify.py).
+                // Compiled out of production builds. All command strings are fixed: nothing from the network is
+                // ever passed to the shell.
+                char *what = strtok_r(NULL, " \t\r\n", &save);
+                if (!what) {
+                    int rc = system("slay vision_worker >/dev/null 2>&1");                 // crash
+                    (void)rc;
+                } else if (strcmp(what, "HANG") == 0) {
+                    chaos_signal("vision_worker", SIGSTOP, "STOP");                         // alive but silent
+                } else if (strcmp(what, "CAMSTALL") == 0) {
+                    chaos_camera_stall();                                                   // frames stop for 2 s
+                } else {
+                    fprintf(stderr, "[telemetry_bridge] unknown CHAOS mode '%s' ignored\n", what);
+                }
 #endif
             } else {
                 fprintf(stderr, "[telemetry_bridge] unknown command '%s' ignored\n", cmd);

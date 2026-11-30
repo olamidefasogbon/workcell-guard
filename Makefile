@@ -47,7 +47,7 @@ build/%: tests/%.c $(COMMON) vision_core.h | build
 	$(HOSTCC) $(HOSTFLAGS) -o $@ $< -lm
 
 test: $(addprefix build/,$(TESTS))
-	@set -e; for t in $(TESTS); do echo "== $$t"; ./build/$$t; done; echo "== test_dashboard"; python3 tests/test_dashboard.py; echo "ALL TESTS PASSED"
+	@set -e; for t in $(TESTS); do echo "== $$t"; ./build/$$t; done; echo "== test_dashboard"; python3 tests/test_dashboard.py; echo "== test_verify"; python3 tests/test_verify.py; echo "ALL TESTS PASSED"
 
 check-syntax: | build
 	@set -e; for f in vision_worker cam_feed telemetry_bridge supervisor; do \
