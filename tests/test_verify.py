@@ -142,6 +142,8 @@ class SimIO:
         self.node.advance(20)
         self.node.new_stream()
 
+    use_clip = use_synthetic
+
 
 def run_matrix(node, **kw):
     mon = verify.InvariantMonitor()

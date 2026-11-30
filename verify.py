@@ -98,7 +98,7 @@ def default_scenarios():
          "inject": lambda io, ctx: io.send(_zone_cmd(BOWTIE)), "budget_ms": 100,
          "after_off": lambda io, ctx: io.send(_zone_cmd(ctx["zone"]))},   # restore a valid zone; the latch must still hold
         {"key": "stream_swap", "title": "Video source swapped", "how": "new stream, scene unverified",
-         "inject": lambda io, ctx: io.use_synthetic(), "budget_ms": 600, "check_reset_refused": True},
+         "inject": lambda io, ctx: io.use_clip(), "budget_ms": 600, "check_reset_refused": True},
     ]
 
 
@@ -106,7 +106,11 @@ class FaultMatrix:
     """Runs the scenarios against a node reachable through `io` (see QnxIO in dashboard.py; SimIO in the tests).
 
     io.clock() -> seconds, io.sleep(s), io.poll(timeout) -> telemetry dict or None, io.send(bytes) -> None,
-    io.reset() -> None (sends a RESET request), io.use_synthetic() -> None."""
+    io.reset() -> None (sends a RESET request), io.use_clip() -> None (hot-swap to a short empty-scene clip),
+    io.use_synthetic() -> None (back to the built-in scene).
+
+    The swap row uses a real clip: cam_feed only bumps its stream epoch when the source actually changes, and asking
+    for the synthetic stream while it is already running changes nothing."""
 
     def __init__(self, io, monitor=None, scenarios=None, on_done=None):
         self.io = io
@@ -193,6 +197,12 @@ class FaultMatrix:
                 rows.append(row)
                 self._set(rows=list(rows))
                 self.io.sleep(1.0)
+            self._set(current=None, phase="restoring the built-in video source")
+            try:
+                self.io.use_synthetic()
+                self._ensure_running(30)
+            except Exception:
+                pass                 # best effort: the node is left safe (stopped) if the scene is not clear
             report = {
                 "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
                 "passed": all(r["passed"] for r in rows),

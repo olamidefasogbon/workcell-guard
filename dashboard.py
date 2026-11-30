@@ -1160,6 +1160,12 @@ class QnxIO:
     def use_synthetic(self):
         push_frames_to_qnx(self.ip, self.ingest_port, 320, 240, 0, b"")
 
+    def use_clip(self):
+        # Eight identical empty-scene frames. A real clip (n > 0) always bumps the stream epoch.
+        w, h, n = 320, 240, 8
+        frame = bytes(150 + (y * 40) // h for y in range(h) for _ in range(w))
+        push_frames_to_qnx(self.ip, self.ingest_port, w, h, n, frame * n)
+
 
 def save_report(report):
     try:
