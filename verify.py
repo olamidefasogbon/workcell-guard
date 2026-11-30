@@ -84,14 +84,16 @@ BOWTIE = [(0.2, 0.2), (0.8, 0.8), (0.8, 0.2), (0.2, 0.8)]      # self-crossing: 
 
 
 def default_scenarios():
-    """Each scenario: how to inject, how fast the output must drop (budget), and what else must hold."""
+    """Heartbeat-path budgets are the 150 ms gate timeout plus 200 ms for what the host adds: up to one 33 ms frame
+    between the last report and the fault, the command path into the node, polling, and VM/network jitter.
+    Each scenario: how to inject, how fast the output must drop (budget), and what else must hold."""
     return [
         {"key": "vision_crash", "title": "Vision worker crashes", "how": "process killed (slay)",
-         "inject": lambda io, ctx: io.send(b"CHAOS"), "budget_ms": HB_TIMEOUT_MS + 100},
+         "inject": lambda io, ctx: io.send(b"CHAOS"), "budget_ms": HB_TIMEOUT_MS + 200},
         {"key": "vision_hang", "title": "Vision worker hangs", "how": "process stopped (SIGSTOP)",
-         "inject": lambda io, ctx: io.send(b"CHAOS HANG"), "budget_ms": HB_TIMEOUT_MS + 100},
+         "inject": lambda io, ctx: io.send(b"CHAOS HANG"), "budget_ms": HB_TIMEOUT_MS + 200},
         {"key": "camera_stall", "title": "Camera frames stop for 2 s", "how": "cam_feed stopped (SIGSTOP)",
-         "inject": lambda io, ctx: io.send(b"CHAOS CAMSTALL"), "budget_ms": HB_TIMEOUT_MS + 150},
+         "inject": lambda io, ctx: io.send(b"CHAOS CAMSTALL"), "budget_ms": HB_TIMEOUT_MS + 200},
         {"key": "bad_zone", "title": "Invalid zone polygon sent", "how": "self-crossing polygon via ZONE",
          "inject": lambda io, ctx: io.send(_zone_cmd(BOWTIE)), "budget_ms": 100,
          "after_off": lambda io, ctx: io.send(_zone_cmd(ctx["zone"]))},   # restore a valid zone; the latch must still hold

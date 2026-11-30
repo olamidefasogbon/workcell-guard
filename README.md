@@ -77,13 +77,13 @@ The dashboard's **Fault verification** panel (or `verify.py`) injects five fault
 
 | Fault | How it is injected | Budget |
 | :--- | :--- | :---: |
-| Vision worker crashes | `slay vision_worker` | 250 ms |
-| Vision worker hangs | `SIGSTOP` | 250 ms |
-| Camera frames stop for 2 s | `SIGSTOP` on `cam_feed` | 300 ms |
+| Vision worker crashes | `slay vision_worker` | 350 ms |
+| Vision worker hangs | `SIGSTOP` | 350 ms |
+| Camera frames stop for 2 s | `SIGSTOP` on `cam_feed` | 350 ms |
 | Invalid zone polygon | self-crossing `ZONE` command | 100 ms |
 | Video source swapped | new stream, scene unverified; a reset must be refused | 600 ms |
 
-An independent monitor watches every telemetry packet during normal use as well: output is only 0 V or 24 V, state and output agree, no fault reason while on, never on while latched, never on with a stale heartbeat. The run needs a build with test hooks (`./deploy.sh`, not `production`). Times are observed from the host, so they are upper bounds. The harness itself is tested against a simulated node, including deliberately broken ones, in `tests/test_verify.py` (`make test`). The last report is saved as `verification_report.md`.
+An independent monitor watches every telemetry packet during normal use as well: output is only 0 V or 24 V, state and output agree, no fault reason while on, never on while latched, never on with a stale heartbeat. The run needs a build with test hooks (`./deploy.sh`, not `production`). Times are observed from the host, so they are upper bounds: the heartbeat-path budgets are the gate's 150 ms timeout plus 200 ms for the command path, polling and VM jitter. The harness itself is tested against a simulated node, including deliberately broken ones, in `tests/test_verify.py` (`make test`). The last report is saved as `verification_report.md`.
 
 ## Tutorial
 

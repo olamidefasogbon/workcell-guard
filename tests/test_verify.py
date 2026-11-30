@@ -180,8 +180,9 @@ check(any(r["held_off"] is False for r in st["rows"]), "  ...caught by the hold-
 
 st, _ = run_matrix(SimNode(hb_timeout=700))
 r = {x["key"]: x for x in st["rows"]}
-check(st["report"] and not st["report"]["passed"] and not r["vision_crash"]["passed"], "BUG slow watchdog (700 ms) -> crash row FAILS its budget")
-check(any("budget" in n for n in r["vision_crash"]["notes"]), "  ...and says why")
+check(st["report"] and not st["report"]["passed"] and not r["vision_hang"]["passed"], "BUG slow watchdog (700 ms) -> hang row FAILS its budget")
+check(any("budget" in n for n in r["vision_hang"]["notes"]), "  ...and says why")
+check(not r["vision_crash"]["passed"], "  ...and the monitor fails the crash row (24 V on a stale heartbeat)")
 
 st, _ = run_matrix(SimNode(bug={"hang_hook_does_nothing"}))
 r = {x["key"]: x for x in st["rows"]}
