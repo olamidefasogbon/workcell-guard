@@ -118,7 +118,7 @@ Workcell Guard is the stopping logic a camera-guarded machine needs, and it show
 - **Fault verification scoreboard:** five injected faults, an independent invariant monitor, a saved report, and tests that prove the harness fails broken gates.
 - **Dashboard** redesigned for operators, and a **QNX tutorial**.
 
-## Known limits (be upfront about these in a review)
+## Known limits
 
 - **Simulation, not certified hardware.** `ossd_mv` models a relay; a real Cat. 4 system needs redundant, monitored OSSD outputs
   and a hardware watchdog that also covers `safety_gate` itself dying.
