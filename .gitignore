@@ -15,5 +15,5 @@ ngrok*
 *.patch
 /nul
 /-p/
-verification_report.json
-verification_report.md
+/verification_report.json
+/verification_report.md
